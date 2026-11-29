@@ -28,6 +28,9 @@ func main() {
 	mux.HandleFunc("GET /{$}", helloHandler)
 	mux.HandleFunc("POST /users", requireAuth(createUserHandler))
 	mux.HandleFunc("GET /me", requireAuth(getMeHandler))
+	mux.HandleFunc("GET /items", listItemsHandler)
+	mux.HandleFunc("GET /items/{id}", getItemHandler)
+	mux.HandleFunc("POST /items", requireAuth(createItemHandler))
 
 	// Cloud Run は環境変数 PORT でポート番号を渡すため、それを優先する。
 	// ローカル実行時は 8080 を使う。
