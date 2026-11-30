@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -48,155 +49,15 @@ type createItemRequest struct {
 
 var validSizes = map[string]bool{"S": true, "M": true, "L": true, "XL": true, "フリー": true}
 
-// 商品と出品者の名前をまとめて取るための SELECT
-const itemSelect = `SELECT i.id, i.seller_id, u.name, i.title, i.description, i.price, i.size_label,
-  i.brand, i.length_cm, i.width_cm, i.shoulder_cm, i.sleeve_cm, i.image_url, i.status, i.created_at
-FROM items i JOIN users u ON u.id = i.seller_id`
+// 商品と出品者の名前をまとめて取る SELECT(後ろに WHERE などを足して使う)
+const itemSelect = `
+SELECT i.id, i.seller_id, u.name, i.title, i.description, i.price, i.size_label, i.brand,
+       i.length_cm, i.width_cm, i.shoulder_cm, i.sleeve_cm, i.image_url, i.status, i.created_at
+FROM items i
+JOIN users u ON u.id = i.seller_id`
 
-// LIKE 検索で % や _ をただの文字として扱う
+// 検索文字に % や _ が入っていても、ただの文字として探す
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-
-// GET /items?q=キーワード: 新しい順に最大100件
-func listItemsHandler(w http.ResponseWriter, r *http.Request) {
-	query := itemSelect
-	var args []any
-	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		like := "%" + likeEscaper.Replace(q) + "%"
-		query += " WHERE i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?"
-		args = append(args, like, like, like)
-	}
-	query += " ORDER BY i.created_at DESC, i.id DESC LIMIT 100"
-
-	rows, err := db.QueryContext(r.Context(), query, args...)
-	if err != nil {
-		log.Printf("fail: list items, %v", err)
-		writeError(w, http.StatusInternalServerError, "商品の取得に失敗しました")
-		return
-	}
-	defer rows.Close()
-
-	items := []Item{}
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			log.Printf("fail: scan item, %v", err)
-			writeError(w, http.StatusInternalServerError, "商品の取得に失敗しました")
-			return
-		}
-		items = append(items, it)
-	}
-	if err := rows.Err(); err != nil {
-		log.Printf("fail: rows.Err, %v", err)
-		writeError(w, http.StatusInternalServerError, "商品の取得に失敗しました")
-		return
-	}
-	writeJSON(w, http.StatusOK, items)
-}
-
-// GET /items/{id}
-func getItemHandler(w http.ResponseWriter, r *http.Request) {
-	it, err := scanItem(db.QueryRowContext(r.Context(), itemSelect+" WHERE i.id = ?", r.PathValue("id")))
-	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "商品が見つかりません")
-		return
-	}
-	if err != nil {
-		log.Printf("fail: get item, %v", err)
-		writeError(w, http.StatusInternalServerError, "商品の取得に失敗しました")
-		return
-	}
-	writeJSON(w, http.StatusOK, it)
-}
-
-// POST /items: 出品
-func createItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
-	var req createItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "リクエストの形式が正しくありません")
-		return
-	}
-	req.Title = strings.TrimSpace(req.Title)
-	req.Description = strings.TrimSpace(req.Description)
-	var brand *string
-	if req.Brand != nil {
-		if b := strings.TrimSpace(*req.Brand); b != "" {
-			brand = &b
-		}
-	}
-	if msg := validateItem(req, brand, token.UID); msg != "" {
-		writeError(w, http.StatusBadRequest, msg)
-		return
-	}
-
-	// 出品者が users に登録されているか(items は users を参照しているため)
-	if _, err := findUser(r.Context(), token.UID); errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusBadRequest, "ユーザー登録が完了していません")
-		return
-	} else if err != nil {
-		log.Printf("fail: findUser, %v", err)
-		writeError(w, http.StatusInternalServerError, "出品に失敗しました")
-		return
-	}
-
-	id := ulid.Make().String()
-	_, err := db.ExecContext(r.Context(),
-		`INSERT INTO items (id, seller_id, title, description, price, size_label, brand,
-		   length_cm, width_cm, shoulder_cm, sleeve_cm, image_url)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, token.UID, req.Title, req.Description, req.Price, req.SizeLabel, brand,
-		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm, req.ImageURL,
-	)
-	if err != nil {
-		log.Printf("fail: insert item, %v", err)
-		writeError(w, http.StatusInternalServerError, "出品に失敗しました")
-		return
-	}
-
-	it, err := scanItem(db.QueryRowContext(r.Context(), itemSelect+" WHERE i.id = ?", id))
-	if err != nil {
-		log.Printf("fail: get created item, %v", err)
-		writeError(w, http.StatusInternalServerError, "出品に失敗しました")
-		return
-	}
-	writeJSON(w, http.StatusCreated, it)
-}
-
-func validateItem(req createItemRequest, brand *string, uid string) string {
-	n := utf8.RuneCountInString
-	switch {
-	case req.Title == "" || n(req.Title) > 100:
-		return "商品名は1〜100文字で入力してください"
-	case req.Description == "" || n(req.Description) > 1000:
-		return "説明は1〜1000文字で入力してください"
-	case req.Price < 300 || req.Price > 9999999:
-		return "価格は300〜9,999,999円で入力してください"
-	case !validSizes[req.SizeLabel]:
-		return "サイズを選んでください"
-	case brand != nil && n(*brand) > 50:
-		return "ブランドは50文字以内で入力してください"
-	case !validMeasure(req.LengthCm) || !validMeasure(req.WidthCm) ||
-		!validMeasure(req.ShoulderCm) || !validMeasure(req.SleeveCm):
-		return "実寸は1〜300cmで入力してください"
-	case !isOwnImageURL(req.ImageURL, uid):
-		return "商品の写真が正しくありません"
-	}
-	return ""
-}
-
-func validMeasure(v *int) bool {
-	return v == nil || (*v >= 1 && *v <= 300)
-}
-
-// 写真は「自分の Firebase Storage の、自分の場所(items/{uid}/)」にあるものだけ受け付ける。
-// よそのサイトの URL を登録されるのを防ぐため(あとで試着のときに Go がこの画像を取りに行く)
-func isOwnImageURL(u, uid string) bool {
-	bucket := os.Getenv("FIREBASE_STORAGE_BUCKET")
-	if bucket == "" {
-		bucket = "uttc-c10-akito-hagiwara-ad132b.firebasestorage.app"
-	}
-	prefix := "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o/items%2F" + uid + "%2F"
-	return strings.HasPrefix(u, prefix)
-}
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -204,8 +65,186 @@ type rowScanner interface {
 
 func scanItem(s rowScanner) (Item, error) {
 	var it Item
-	err := s.Scan(&it.ID, &it.SellerID, &it.SellerName, &it.Title, &it.Description, &it.Price,
-		&it.SizeLabel, &it.Brand, &it.LengthCm, &it.WidthCm, &it.ShoulderCm, &it.SleeveCm,
-		&it.ImageURL, &it.Status, &it.CreatedAt)
+	err := s.Scan(&it.ID, &it.SellerID, &it.SellerName, &it.Title, &it.Description, &it.Price, &it.SizeLabel,
+		&it.Brand, &it.LengthCm, &it.WidthCm, &it.ShoulderCm, &it.SleeveCm, &it.ImageURL, &it.Status, &it.CreatedAt)
 	return it, err
+}
+
+// 複数の商品を取る(0件のときは null ではなく [] を返すため、空の配列から始める)
+func queryItems(ctx context.Context, query string, args ...any) ([]Item, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []Item{}
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
+func findItem(ctx context.Context, id string) (Item, error) {
+	return scanItem(db.QueryRowContext(ctx, itemSelect+" WHERE i.id = ?", id))
+}
+
+func userExists(ctx context.Context, id string) (bool, error) {
+	var one int
+	err := db.QueryRowContext(ctx, "SELECT 1 FROM users WHERE id = ?", id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// サーバー側の失敗はログに残し、画面には中身を出さない
+func internalError(w http.ResponseWriter, where string, err error) {
+	log.Printf("fail: %s: %v", where, err)
+	writeError(w, http.StatusInternalServerError, "サーバーでエラーが発生しました")
+}
+
+// GET /items(?q= で検索)
+func listItemsHandler(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	query := itemSelect
+	var args []any
+	if q != "" {
+		like := "%" + likeEscaper.Replace(q) + "%"
+		query += " WHERE i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?"
+		args = append(args, like, like, like)
+	}
+	query += " ORDER BY i.created_at DESC, i.id DESC LIMIT 100"
+
+	items, err := queryItems(r.Context(), query, args...)
+	if err != nil {
+		internalError(w, "list items", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+// GET /items/{id}
+func getItemHandler(w http.ResponseWriter, r *http.Request) {
+	it, err := findItem(r.Context(), r.PathValue("id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "商品が見つかりません")
+		return
+	}
+	if err != nil {
+		internalError(w, "get item", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, it)
+}
+
+// GET /me/items(自分が出品した商品)
+func listMyItemsHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
+	items, err := queryItems(r.Context(),
+		itemSelect+" WHERE i.seller_id = ? ORDER BY i.created_at DESC, i.id DESC", token.UID)
+	if err != nil {
+		internalError(w, "list my items", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+// POST /items(出品)
+func createItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
+	ctx := r.Context()
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+
+	var req createItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "送られた内容を読み取れませんでした")
+		return
+	}
+	req.Title = strings.TrimSpace(req.Title)
+	req.Description = strings.TrimSpace(req.Description)
+	if req.Brand != nil {
+		b := strings.TrimSpace(*req.Brand)
+		if b == "" {
+			req.Brand = nil
+		} else {
+			req.Brand = &b
+		}
+	}
+	if msg := validateItem(&req, token.UID); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	ok, err := userExists(ctx, token.UID)
+	if err != nil {
+		internalError(w, "check user", err)
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusBadRequest, "ユーザー登録が完了していません")
+		return
+	}
+
+	id := ulid.Make().String()
+	_, err = db.ExecContext(ctx, `
+INSERT INTO items (id, seller_id, title, description, price, size_label, brand,
+                   length_cm, width_cm, shoulder_cm, sleeve_cm, image_url)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, token.UID, req.Title, req.Description, req.Price, req.SizeLabel, req.Brand,
+		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm, req.ImageURL)
+	if err != nil {
+		internalError(w, "insert item", err)
+		return
+	}
+
+	it, err := findItem(ctx, id)
+	if err != nil {
+		internalError(w, "find created item", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, it)
+}
+
+// 入力のチェック。問題があれば画面に出すメッセージを返す
+func validateItem(req *createItemRequest, uid string) string {
+	if n := utf8.RuneCountInString(req.Title); n < 1 || n > 100 {
+		return "商品名は1〜100文字で入力してください"
+	}
+	if n := utf8.RuneCountInString(req.Description); n < 1 || n > 1000 {
+		return "商品の説明は1〜1000文字で入力してください"
+	}
+	if req.Price < 300 || req.Price > 9999999 {
+		return "価格は300〜9,999,999円で入力してください"
+	}
+	if !validSizes[req.SizeLabel] {
+		return "サイズを選んでください"
+	}
+	if req.Brand != nil && utf8.RuneCountInString(*req.Brand) > 50 {
+		return "ブランドは50文字以内で入力してください"
+	}
+	for _, m := range []*int{req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm} {
+		if m != nil && (*m < 1 || *m > 300) {
+			return "実寸は1〜300cmで入力してください"
+		}
+	}
+	if !isOwnImageURL(req.ImageURL, uid) {
+		return "商品の写真が正しくありません"
+	}
+	return ""
+}
+
+// 写真の URL が、Firebase Storage の「自分のフォルダ」のものか確かめる
+func isOwnImageURL(u, uid string) bool {
+	bucket := os.Getenv("FIREBASE_STORAGE_BUCKET")
+	if bucket == "" {
+		bucket = "uttc-c10-akito-hagiwara-ad132b.firebasestorage.app"
+	}
+	prefix := "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o/items%2F" + uid + "%2F"
+	return strings.HasPrefix(u, prefix) && len(u) <= 1024
 }

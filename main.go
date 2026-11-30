@@ -22,18 +22,25 @@ func main() {
 
 	db = mustOpenDB()
 	defer db.Close()
+
 	authClient = mustNewAuthClient(ctx)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", helloHandler)
+
+	// ユーザー
 	mux.HandleFunc("POST /users", requireAuth(createUserHandler))
 	mux.HandleFunc("GET /me", requireAuth(getMeHandler))
+	mux.HandleFunc("GET /me/items", requireAuth(listMyItemsHandler))
+	mux.HandleFunc("GET /me/purchases", requireAuth(listMyPurchasesHandler))
+
+	// 商品
 	mux.HandleFunc("GET /items", listItemsHandler)
 	mux.HandleFunc("GET /items/{id}", getItemHandler)
 	mux.HandleFunc("POST /items", requireAuth(createItemHandler))
+	mux.HandleFunc("POST /items/{id}/purchase", requireAuth(purchaseItemHandler))
 
-	// Cloud Run は環境変数 PORT でポート番号を渡すため、それを優先する。
-	// ローカル実行時は 8080 を使う。
+	// Cloud Run は環境変数 PORT でポート番号を渡すため、それを優先する。ローカル実行時は 8080 を使う。
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -42,20 +49,22 @@ func main() {
 	log.Fatal(http.ListenAndServe(":"+port, withCORS(mux)))
 }
 
-// 接続先は環境変数で切り替える(ローカル: tcp(localhost:3306)、Cloud Run: unix(/cloudsql/接続名))
 func mustOpenDB() *sql.DB {
-	dsn := fmt.Sprintf("%s:%s@%s/%s?parseTime=true",
-		os.Getenv("MYSQL_USER"),
-		os.Getenv("MYSQL_PWD"),
-		os.Getenv("MYSQL_HOST"),
-		os.Getenv("MYSQL_DATABASE"),
-	)
+	user := os.Getenv("MYSQL_USER")
+	pwd := os.Getenv("MYSQL_PWD")
+	host := os.Getenv("MYSQL_HOST")
+	database := os.Getenv("MYSQL_DATABASE")
+
+	// パスワードはログに出さない
+	log.Printf("db config: user=%q host=%q database=%q", user, host, database)
+
+	dsn := fmt.Sprintf("%s:%s@%s/%s?parseTime=true", user, pwd, host, database)
 	d, err := sql.Open("mysql", dsn)
 	if err != nil {
-		log.Fatalf("fail: sql.Open, %v", err)
+		log.Fatalf("fail: sql.Open: %v", err)
 	}
 	if err := d.Ping(); err != nil {
-		log.Fatalf("fail: db.Ping, %v", err)
+		log.Fatalf("fail: db.Ping: %v", err)
 	}
 	return d
 }
