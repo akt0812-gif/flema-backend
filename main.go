@@ -33,12 +33,17 @@ func main() {
 	mux.HandleFunc("GET /me", requireAuth(getMeHandler))
 	mux.HandleFunc("GET /me/items", requireAuth(listMyItemsHandler))
 	mux.HandleFunc("GET /me/purchases", requireAuth(listMyPurchasesHandler))
+	mux.HandleFunc("GET /me/threads", requireAuth(listMyThreadsHandler))
 
 	// 商品
 	mux.HandleFunc("GET /items", listItemsHandler)
 	mux.HandleFunc("GET /items/{id}", getItemHandler)
 	mux.HandleFunc("POST /items", requireAuth(createItemHandler))
 	mux.HandleFunc("POST /items/{id}/purchase", requireAuth(purchaseItemHandler))
+
+	// DM
+	mux.HandleFunc("GET /items/{id}/messages", requireAuth(listMessagesHandler))
+	mux.HandleFunc("POST /items/{id}/messages", requireAuth(sendMessageHandler))
 
 	// Cloud Run は環境変数 PORT でポート番号を渡すため、それを優先する。ローカル実行時は 8080 を使う。
 	port := os.Getenv("PORT")
