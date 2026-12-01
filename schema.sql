@@ -10,13 +10,21 @@ create table if not exists items (
                                      seller_id varchar(128) not null,
                                      title varchar(100) not null,
                                      description text not null,
+                                     category varchar(10) not null default 'tops',  -- tops / bottoms
                                      price int not null,
                                      size_label varchar(10) not null,           -- S / M / L / XL / フリー
                                      brand varchar(50) null,                    -- 任意
-                                     length_cm int null,                        -- 着丈(任意)
-                                     width_cm int null,                         -- 身幅(任意)
-                                     shoulder_cm int null,                      -- 肩幅(任意)
-                                     sleeve_cm int null,                        -- 袖丈(任意)
+                                     length_cm int null,                        -- 着丈(トップス・任意)
+                                     width_cm int null,                         -- 身幅(トップス・任意)
+                                     shoulder_cm int null,                      -- 肩幅(トップス・任意)
+                                     sleeve_cm int null,                        -- 袖丈(トップス・任意)
+                                     inseam_cm int null,                        -- 股下(ボトムス・任意)
+                                     rise_cm int null,                          -- 股上(ボトムス・任意)
+                                     waist_min_cm int null,                     -- ウエスト周り 最小(ボトムス・任意)
+                                     waist_max_cm int null,                     -- ウエスト周り 最大(伸びる場合だけ)
+                                     hip_cm int null,                           -- ヒップ周り(ボトムス・任意)
+                                     thigh_cm int null,                         -- もも周り(ボトムス・任意)
+                                     hem_cm int null,                           -- 裾周り(ボトムス・任意)
                                      image_url varchar(1024) not null,
                                      status varchar(10) not null default 'on_sale',  -- on_sale / sold
                                      created_at datetime not null default current_timestamp,
@@ -46,4 +54,12 @@ create table if not exists messages (
                                         foreign key (asker_id) references users(id),
                                         foreign key (sender_id) references users(id),
                                         index idx_messages_thread (item_id, asker_id, id)
+);
+
+create table if not exists size_estimates (
+                                              item_id char(26) not null primary key,     -- 1商品につき1件
+                                              measures_json text not null,               -- [{"label":"着丈","cm":68}, ...]
+                                              note varchar(300) not null,                -- AI が推定した根拠のひとこと
+                                              created_at datetime not null default current_timestamp,
+                                              foreign key (item_id) references items(id)
 );

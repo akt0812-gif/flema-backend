@@ -17,26 +17,37 @@ import (
 )
 
 type Item struct {
-	ID          string    `json:"id"`
-	SellerID    string    `json:"seller_id"`
-	SellerName  string    `json:"seller_name"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Price       int       `json:"price"`
-	SizeLabel   string    `json:"size_label"`
-	Brand       *string   `json:"brand"`
-	LengthCm    *int      `json:"length_cm"`
-	WidthCm     *int      `json:"width_cm"`
-	ShoulderCm  *int      `json:"shoulder_cm"`
-	SleeveCm    *int      `json:"sleeve_cm"`
-	ImageURL    string    `json:"image_url"`
-	Status      string    `json:"status"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          string  `json:"id"`
+	SellerID    string  `json:"seller_id"`
+	SellerName  string  `json:"seller_name"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	Category    string  `json:"category"` // tops / bottoms
+	Price       int     `json:"price"`
+	SizeLabel   string  `json:"size_label"`
+	Brand       *string `json:"brand"`
+	// トップスの実寸(cm、任意)
+	LengthCm   *int `json:"length_cm"`
+	WidthCm    *int `json:"width_cm"`
+	ShoulderCm *int `json:"shoulder_cm"`
+	SleeveCm   *int `json:"sleeve_cm"`
+	// ボトムスの実寸(cm、任意。ウエスト・ヒップ・もも・裾は一周の長さ)
+	InseamCm   *int      `json:"inseam_cm"`
+	RiseCm     *int      `json:"rise_cm"`
+	WaistMinCm *int      `json:"waist_min_cm"`
+	WaistMaxCm *int      `json:"waist_max_cm"`
+	HipCm      *int      `json:"hip_cm"`
+	ThighCm    *int      `json:"thigh_cm"`
+	HemCm      *int      `json:"hem_cm"`
+	ImageURL   string    `json:"image_url"`
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type createItemRequest struct {
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
+	Category    string  `json:"category"`
 	Price       int     `json:"price"`
 	SizeLabel   string  `json:"size_label"`
 	Brand       *string `json:"brand"`
@@ -44,15 +55,25 @@ type createItemRequest struct {
 	WidthCm     *int    `json:"width_cm"`
 	ShoulderCm  *int    `json:"shoulder_cm"`
 	SleeveCm    *int    `json:"sleeve_cm"`
+	InseamCm    *int    `json:"inseam_cm"`
+	RiseCm      *int    `json:"rise_cm"`
+	WaistMinCm  *int    `json:"waist_min_cm"`
+	WaistMaxCm  *int    `json:"waist_max_cm"`
+	HipCm       *int    `json:"hip_cm"`
+	ThighCm     *int    `json:"thigh_cm"`
+	HemCm       *int    `json:"hem_cm"`
 	ImageURL    string  `json:"image_url"`
 }
 
 var validSizes = map[string]bool{"S": true, "M": true, "L": true, "XL": true, "フリー": true}
+var validCategories = map[string]bool{"tops": true, "bottoms": true}
 
 // 商品と出品者の名前をまとめて取る SELECT(後ろに WHERE などを足して使う)
 const itemSelect = `
-SELECT i.id, i.seller_id, u.name, i.title, i.description, i.price, i.size_label, i.brand,
-       i.length_cm, i.width_cm, i.shoulder_cm, i.sleeve_cm, i.image_url, i.status, i.created_at
+SELECT i.id, i.seller_id, u.name, i.title, i.description, i.category, i.price, i.size_label, i.brand,
+       i.length_cm, i.width_cm, i.shoulder_cm, i.sleeve_cm,
+       i.inseam_cm, i.rise_cm, i.waist_min_cm, i.waist_max_cm, i.hip_cm, i.thigh_cm, i.hem_cm,
+       i.image_url, i.status, i.created_at
 FROM items i
 JOIN users u ON u.id = i.seller_id`
 
@@ -65,8 +86,11 @@ type rowScanner interface {
 
 func scanItem(s rowScanner) (Item, error) {
 	var it Item
-	err := s.Scan(&it.ID, &it.SellerID, &it.SellerName, &it.Title, &it.Description, &it.Price, &it.SizeLabel,
-		&it.Brand, &it.LengthCm, &it.WidthCm, &it.ShoulderCm, &it.SleeveCm, &it.ImageURL, &it.Status, &it.CreatedAt)
+	err := s.Scan(&it.ID, &it.SellerID, &it.SellerName, &it.Title, &it.Description, &it.Category, &it.Price,
+		&it.SizeLabel, &it.Brand,
+		&it.LengthCm, &it.WidthCm, &it.ShoulderCm, &it.SleeveCm,
+		&it.InseamCm, &it.RiseCm, &it.WaistMinCm, &it.WaistMaxCm, &it.HipCm, &it.ThighCm, &it.HemCm,
+		&it.ImageURL, &it.Status, &it.CreatedAt)
 	return it, err
 }
 
@@ -193,11 +217,13 @@ func createItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token
 
 	id := ulid.Make().String()
 	_, err = db.ExecContext(ctx, `
-INSERT INTO items (id, seller_id, title, description, price, size_label, brand,
-                   length_cm, width_cm, shoulder_cm, sleeve_cm, image_url)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, token.UID, req.Title, req.Description, req.Price, req.SizeLabel, req.Brand,
-		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm, req.ImageURL)
+INSERT INTO items (id, seller_id, title, description, category, price, size_label, brand,
+                   length_cm, width_cm, shoulder_cm, sleeve_cm,
+                   inseam_cm, rise_cm, waist_min_cm, waist_max_cm, hip_cm, thigh_cm, hem_cm, image_url)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, token.UID, req.Title, req.Description, req.Category, req.Price, req.SizeLabel, req.Brand,
+		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm,
+		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm, req.ImageURL)
 	if err != nil {
 		internalError(w, "insert item", err)
 		return
@@ -211,13 +237,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	writeJSON(w, http.StatusCreated, it)
 }
 
-// 入力のチェック。問題があれば画面に出すメッセージを返す
+// 入力のチェックと整理。問題があれば画面に出すメッセージを返す
 func validateItem(req *createItemRequest, uid string) string {
 	if n := utf8.RuneCountInString(req.Title); n < 1 || n > 100 {
 		return "商品名は1〜100文字で入力してください"
 	}
 	if n := utf8.RuneCountInString(req.Description); n < 1 || n > 1000 {
 		return "商品の説明は1〜1000文字で入力してください"
+	}
+	if !validCategories[req.Category] {
+		return "服の種類を選んでください"
 	}
 	if req.Price < 300 || req.Price > 9999999 {
 		return "価格は300〜9,999,999円で入力してください"
@@ -228,11 +257,32 @@ func validateItem(req *createItemRequest, uid string) string {
 	if req.Brand != nil && utf8.RuneCountInString(*req.Brand) > 50 {
 		return "ブランドは50文字以内で入力してください"
 	}
-	for _, m := range []*int{req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm} {
+
+	// 種類に合わない実寸は使わない
+	if req.Category == "tops" {
+		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm = nil, nil, nil, nil, nil, nil, nil
+	} else {
+		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm = nil, nil, nil, nil
+	}
+	// ウエストが1つだけなら「最小」に入れる
+	if req.WaistMinCm == nil && req.WaistMaxCm != nil {
+		req.WaistMinCm, req.WaistMaxCm = req.WaistMaxCm, nil
+	}
+	for _, m := range []*int{req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm,
+		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm} {
 		if m != nil && (*m < 1 || *m > 300) {
 			return "実寸は1〜300cmで入力してください"
 		}
 	}
+	if req.WaistMinCm != nil && req.WaistMaxCm != nil {
+		if *req.WaistMaxCm < *req.WaistMinCm {
+			return "ウエストは「小さいほう〜大きいほう」の順に入力してください"
+		}
+		if *req.WaistMaxCm == *req.WaistMinCm {
+			req.WaistMaxCm = nil
+		}
+	}
+
 	if !isOwnImageURL(req.ImageURL, uid) {
 		return "商品の写真が正しくありません"
 	}

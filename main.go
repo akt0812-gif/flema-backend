@@ -45,6 +45,11 @@ func main() {
 	mux.HandleFunc("GET /items/{id}/messages", requireAuth(listMessagesHandler))
 	mux.HandleFunc("POST /items/{id}/messages", requireAuth(sendMessageHandler))
 
+	// サイズ(AI による実寸の目安・合うかのアドバイス)
+	mux.HandleFunc("GET /items/{id}/size-estimate", getSizeEstimateHandler)
+	mux.HandleFunc("POST /items/{id}/size-estimate", requireAuth(createSizeEstimateHandler))
+	mux.HandleFunc("POST /items/{id}/fit-advice", requireAuth(fitAdviceHandler))
+
 	// AI 試着
 	mux.HandleFunc("POST /tryon", requireAuth(tryOnHandler))
 
