@@ -45,6 +45,9 @@ func main() {
 	mux.HandleFunc("GET /items/{id}/messages", requireAuth(listMessagesHandler))
 	mux.HandleFunc("POST /items/{id}/messages", requireAuth(sendMessageHandler))
 
+	// AI 試着
+	mux.HandleFunc("POST /tryon", requireAuth(tryOnHandler))
+
 	// Cloud Run は環境変数 PORT でポート番号を渡すため、それを優先する。ローカル実行時は 8080 を使う。
 	port := os.Getenv("PORT")
 	if port == "" {
