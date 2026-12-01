@@ -46,6 +46,9 @@ var categoryLabels = map[string]string{"tops": "トップス", "bottoms": "ボ�
 
 var errAINotReady = errors.New("ai not ready")
 
+// AI の文章を、言い切らない言い方にするための共通の指示
+const hedgeRule = `文章は言い切らず、「〜と推定されます」「〜の可能性があります」「〜かもしれません」のような言い方にしてください。写真や情報から確認できないこと(ゴムかどうか、素材、伸び具合など)は、断定しないでください。「測定しました」のように、実際に測ったような書き方はしないでください。`
+
 // Gemini に JSON で答えてもらい、out に入れる
 func generateJSON(ctx context.Context, parts []*genai.Part, out any) error {
 	client, err := getGenAIClient(ctx)
@@ -166,12 +169,13 @@ func ensureSizeEstimate(ctx context.Context, it Item) (*SizeEstimate, error) {
 	}
 	labelsHint := "トップスなので「着丈」「身幅」「肩幅」「袖丈」で答えてください。身幅は平置きの幅です。"
 	if it.Category == "bottoms" {
-		labelsHint = "ボトムスなので「ウエスト周り」「ヒップ周り」「股上」「股下」「もも周り」「裾周り」で答えてください。ウエスト・ヒップ・もも・裾は一周の長さです。ウエストがゴムやアジャスターで伸びる服なら、cm に最小、max_cm に最大を入れてください。"
+		labelsHint = "ボトムスなので「ウエスト周り」「ヒップ周り」「股上」「股下」「もも周り」「裾周り」で答えてください。ウエスト・ヒップ・もも・裾は一周の長さです。ウエストがゴムやアジャスターで伸びる可能性が高い服なら、cm に最小、max_cm に最大を入れてください。"
 	}
 	prompt := fmt.Sprintf(`あなたは古着の採寸に詳しい店員です。写真と次の情報から、この服のおおよその実寸(cm)を推定してください。
 - %s
 - サイズ表記とブランドの一般的なサイズ感、写真から分かる形(オーバーサイズ、丈の長さ、太さなど)を手がかりにしてください
 - 自信のない項目は入れないでください
+- note は推定の根拠を日本語で1文(60文字以内)。%s
 
 商品名: %s
 ブランド: %s
@@ -179,8 +183,8 @@ func ensureSizeEstimate(ctx context.Context, it Item) (*SizeEstimate, error) {
 説明: %s
 
 次の形の JSON だけを返してください。max_cm は幅がないときは 0 にしてください。
-{"measures":[{"label":"項目名","cm":68,"max_cm":0}],"note":"推定の根拠を日本語で1文(60文字以内)"}`,
-		labelsHint, it.Title, brand, it.SizeLabel, it.Description)
+{"measures":[{"label":"項目名","cm":68,"max_cm":0}],"note":"推定の根拠"}`,
+		labelsHint, hedgeRule, it.Title, brand, it.SizeLabel, it.Description)
 
 	var parts []*genai.Part
 	if isOwnImageURL(it.ImageURL, it.SellerID) {
@@ -307,6 +311,7 @@ func fitAdviceHandler(w http.ResponseWriter, r *http.Request, token *auth.Token)
 	}
 
 	prompt := fmt.Sprintf(`あなたは服のサイズ選びに詳しい店員です。次の服が、この人に合うかを判断してください。
+advice は日本語で2文以内(80文字以内)。どこがどう感じそうかを具体的に書いてください。%s
 
 【服】
 商品名: %s
@@ -320,8 +325,8 @@ func fitAdviceHandler(w http.ResponseWriter, r *http.Request, token *auth.Token)
 好きな着方: %s
 
 次の形の JSON だけを返してください。
-{"verdict":"small か just か large","advice":"日本語で2文以内(80文字以内)。どこがどう感じそうかを具体的に"}`,
-		it.Title, categoryLabels[it.Category], it.SizeLabel, source, formatMeasures(measures),
+{"verdict":"small か just か large","advice":"アドバイス"}`,
+		hedgeRule, it.Title, categoryLabels[it.Category], it.SizeLabel, source, formatMeasures(measures),
 		req.HeightCm, req.UsualSize, pref)
 
 	var out FitAdvice
