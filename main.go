@@ -49,6 +49,16 @@ func main() {
 	mux.HandleFunc("POST /items", requireAuth(createItemHandler))
 	mux.HandleFunc("POST /items/{id}/purchase", requireAuth(purchaseItemHandler))
 
+	// 値下げのお願い(と AI の手伝い)
+	mux.HandleFunc("GET /me/offers", requireAuth(listReceivedOffersHandler))
+	mux.HandleFunc("GET /items/{id}/offers", requireAuth(listItemOffersHandler))
+	mux.HandleFunc("POST /items/{id}/offers", requireAuth(createOfferHandler))
+	mux.HandleFunc("POST /items/{id}/offer-assist", requireAuth(offerAssistHandler))
+	mux.HandleFunc("POST /offers/{id}/accept", requireAuth(respondOfferHandler(true)))
+	mux.HandleFunc("POST /offers/{id}/decline", requireAuth(respondOfferHandler(false)))
+	mux.HandleFunc("POST /offers/{id}/cancel", requireAuth(cancelOfferHandler))
+	mux.HandleFunc("POST /offers/{id}/assist", requireAuth(offerReplyAssistHandler))
+
 	// いいね
 	mux.HandleFunc("POST /items/{id}/like", requireAuth(likeItemHandler))
 	mux.HandleFunc("POST /items/{id}/unlike", requireAuth(unlikeItemHandler))

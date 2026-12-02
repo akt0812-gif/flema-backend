@@ -94,3 +94,18 @@ create table if not exists thread_reads (
                                             foreign key (user_id) references users(id),
                                             foreign key (item_id) references items(id)
 );
+
+create table if not exists offers (
+                                      id char(26) not null primary key,
+                                      item_id char(26) not null,
+                                      buyer_id varchar(128) not null,
+                                      price int not null,                        -- お願いした値段
+                                      message varchar(500) not null,
+                                      status varchar(10) not null default 'pending',  -- pending / accepted / declined / canceled
+                                      reply varchar(500) null,                   -- 出品者の返事
+                                      created_at datetime not null default current_timestamp,
+                                      foreign key (item_id) references items(id),
+                                      foreign key (buyer_id) references users(id),
+                                      index idx_offers_item (item_id, status),
+                                      index idx_offers_buyer (buyer_id, status)
+);

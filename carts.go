@@ -20,8 +20,14 @@ type cartRemoveRequest struct {
 	ItemID string `json:"item_id"`
 }
 
+// カートの商品(値下げが受け入れられていれば、その値段も付ける)
+type cartItem struct {
+	Item
+	OfferPrice *int `json:"offer_price,omitempty"` // この人だけの値段(値下げが受け入れられたとき)
+}
+
 type checkoutResponse struct {
-	Purchased []Item `json:"purchased"`
+	Purchased []cartItem `json:"purchased"`
 }
 
 // カートの中身(新しく入れた順。売り切れになった商品もそのまま入っている)
@@ -30,13 +36,34 @@ func listCart(ctx context.Context, uid string) ([]Item, error) {
 		itemSelect+" JOIN cart_items c ON c.item_id = i.id WHERE c.user_id = ? ORDER BY c.created_at DESC, i.id DESC", uid)
 }
 
+// 受け入れられた値下げの値段を付ける
+func withOfferPrices(ctx context.Context, uid string, items []Item) ([]cartItem, error) {
+	prices, err := acceptedOfferPrices(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]cartItem, len(items))
+	for i, it := range items {
+		out[i] = cartItem{Item: it}
+		if p, ok := prices[it.ID]; ok && p < it.Price {
+			out[i].OfferPrice = &p
+		}
+	}
+	return out, nil
+}
+
 func writeCart(w http.ResponseWriter, r *http.Request, uid string) {
 	items, err := listCart(r.Context(), uid)
 	if err != nil {
 		internalError(w, "list cart", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, items)
+	withPrices, err := withOfferPrices(r.Context(), uid, items)
+	if err != nil {
+		internalError(w, "cart offer prices", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, withPrices)
 }
 
 // GET /me/cart
@@ -215,5 +242,10 @@ FOR UPDATE`, token.UID)
 			purchased = append(purchased, it)
 		}
 	}
-	writeJSON(w, http.StatusOK, checkoutResponse{Purchased: purchased})
+	withPrices, err := withOfferPrices(ctx, token.UID, purchased)
+	if err != nil {
+		internalError(w, "checkout offer prices", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, checkoutResponse{Purchased: withPrices})
 }
