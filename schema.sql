@@ -84,3 +84,13 @@ create table if not exists likes (
   index idx_likes_item (item_id),            -- 商品ごとの数を数えるため
   index idx_likes_user (user_id, created_at)
 );
+
+create table if not exists thread_reads (
+                                            user_id varchar(128) not null,
+                                            item_id char(26) not null,
+                                            asker_id varchar(128) not null,
+                                            last_read_id char(26) not null,            -- 最後に読んだメッセージの id
+                                            primary key (user_id, item_id, asker_id),  -- 1人 × 1つのやりとりにつき1行
+                                            foreign key (user_id) references users(id),
+                                            foreign key (item_id) references items(id)
+);

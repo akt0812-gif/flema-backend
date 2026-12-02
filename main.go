@@ -34,6 +34,7 @@ func main() {
 	mux.HandleFunc("GET /me/items", requireAuth(listMyItemsHandler))
 	mux.HandleFunc("GET /me/purchases", requireAuth(listMyPurchasesHandler))
 	mux.HandleFunc("GET /me/threads", requireAuth(listMyThreadsHandler))
+	mux.HandleFunc("GET /me/unread", requireAuth(unreadCountHandler))
 	mux.HandleFunc("GET /me/likes", requireAuth(listMyLikesHandler))
 
 	// カート
@@ -55,6 +56,7 @@ func main() {
 	// DM
 	mux.HandleFunc("GET /items/{id}/messages", requireAuth(listMessagesHandler))
 	mux.HandleFunc("POST /items/{id}/messages", requireAuth(sendMessageHandler))
+	mux.HandleFunc("GET /ws", wsHandler) // リアルタイム(WebSocket)。ログインの確認はつないだあと
 
 	// サイズ(AI による実寸の目安・合うかのアドバイス)
 	mux.HandleFunc("GET /items/{id}/size-estimate", getSizeEstimateHandler)
