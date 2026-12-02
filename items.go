@@ -42,6 +42,7 @@ type Item struct {
 	ImageURL   string    `json:"image_url"`
 	Status     string    `json:"status"`
 	CreatedAt  time.Time `json:"created_at"`
+	LikeCount  int       `json:"like_count"` // いいねの数
 }
 
 type createItemRequest struct {
@@ -68,12 +69,13 @@ type createItemRequest struct {
 var validSizes = map[string]bool{"S": true, "M": true, "L": true, "XL": true, "フリー": true}
 var validCategories = map[string]bool{"tops": true, "bottoms": true}
 
-// 商品と出品者の名前をまとめて取る SELECT(後ろに WHERE などを足して使う)
+// 商品と出品者の名前(と、いいねの数)をまとめて取る SELECT(後ろに WHERE などを足して使う)
 const itemSelect = `
 SELECT i.id, i.seller_id, u.name, i.title, i.description, i.category, i.price, i.size_label, i.brand,
        i.length_cm, i.width_cm, i.shoulder_cm, i.sleeve_cm,
        i.inseam_cm, i.rise_cm, i.waist_min_cm, i.waist_max_cm, i.hip_cm, i.thigh_cm, i.hem_cm,
-       i.image_url, i.status, i.created_at
+       i.image_url, i.status, i.created_at,
+       (SELECT COUNT(*) FROM likes l WHERE l.item_id = i.id) AS like_count
 FROM items i
 JOIN users u ON u.id = i.seller_id`
 
@@ -90,7 +92,7 @@ func scanItem(s rowScanner) (Item, error) {
 		&it.SizeLabel, &it.Brand,
 		&it.LengthCm, &it.WidthCm, &it.ShoulderCm, &it.SleeveCm,
 		&it.InseamCm, &it.RiseCm, &it.WaistMinCm, &it.WaistMaxCm, &it.HipCm, &it.ThighCm, &it.HemCm,
-		&it.ImageURL, &it.Status, &it.CreatedAt)
+		&it.ImageURL, &it.Status, &it.CreatedAt, &it.LikeCount)
 	return it, err
 }
 

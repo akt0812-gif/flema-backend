@@ -34,6 +34,7 @@ func main() {
 	mux.HandleFunc("GET /me/items", requireAuth(listMyItemsHandler))
 	mux.HandleFunc("GET /me/purchases", requireAuth(listMyPurchasesHandler))
 	mux.HandleFunc("GET /me/threads", requireAuth(listMyThreadsHandler))
+	mux.HandleFunc("GET /me/likes", requireAuth(listMyLikesHandler))
 
 	// カート
 	mux.HandleFunc("GET /me/cart", requireAuth(getCartHandler))
@@ -46,6 +47,10 @@ func main() {
 	mux.HandleFunc("GET /items/{id}", getItemHandler)
 	mux.HandleFunc("POST /items", requireAuth(createItemHandler))
 	mux.HandleFunc("POST /items/{id}/purchase", requireAuth(purchaseItemHandler))
+
+	// いいね
+	mux.HandleFunc("POST /items/{id}/like", requireAuth(likeItemHandler))
+	mux.HandleFunc("POST /items/{id}/unlike", requireAuth(unlikeItemHandler))
 
 	// DM
 	mux.HandleFunc("GET /items/{id}/messages", requireAuth(listMessagesHandler))
