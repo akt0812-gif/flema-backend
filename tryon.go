@@ -24,19 +24,21 @@ const tryOnPrompt = `1枚目の人物が、2枚目の服を着ている写真を
 人物の顔、髪型、体型、ポーズ、背景は変えないでください。
 服の色、柄、形は2枚目のとおりにしてください。`
 
-// 2着を組み合わせて着せるときの依頼文
-const comboPrompt = `1枚目の人物が、2枚目の服と3枚目の服を両方とも着ている写真を作ってください。
-2枚目は「%s」(%s)、3枚目は「%s」(%s)です。
-トップスとボトムスの組み合わせなら上下に着せてください。トップス同士なら、自然な重ね着にしてください(アウターや前開きの服を外側にする)。
+// 2〜3着を組み合わせて着せるときの依頼文
+const outfitPrompt = `1枚目の人物が、2〜%d枚目の服をすべて着ている写真を作ってください。
+%s
+トップスとボトムスは上下に着せてください。トップスが2枚以上あるときは、自然な重ね着にしてください(インナー → シャツ → アウターの順に外側へ。アウターや前開きの服がいちばん外側)。
 人物の顔、髪型、体型、ポーズ、背景は変えないでください。
 服の色、柄、形は、それぞれの写真のとおりにしてください。`
+
+const maxExtraItems = 2
 
 var tryOnImageTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/webp": true}
 
 type tryOnRequest struct {
-	ItemID      string `json:"item_id"`
-	ExtraItemID string `json:"extra_item_id"` // 一緒に着る服(任意。空なら1着だけ)
-	PersonImage []byte `json:"person_image"`  // base64 の文字列で届き、自動で []byte になる
+	ItemID       string   `json:"item_id"`
+	ExtraItemIDs []string `json:"extra_item_ids"` // 一緒に着る服(任意・2着まで)
+	PersonImage  []byte   `json:"person_image"`   // base64 の文字列で届き、自動で []byte になる
 }
 
 type tryOnResponse struct {
@@ -138,8 +140,12 @@ func tryOnHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 		writeError(w, http.StatusBadRequest, "JPEG か PNG の写真を選んでください")
 		return
 	}
+	if len(req.ExtraItemIDs) > maxExtraItems {
+		writeError(w, http.StatusBadRequest, "一緒に着る服は2着まで選べます")
+		return
+	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 150*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
 
 	// 試着する服
@@ -162,16 +168,19 @@ func tryOnHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 		return
 	}
 
+	garments := []Item{item}
+	images := [][]byte{itemImage}
+	types := []string{itemType}
+	seen := map[string]bool{item.ID: true}
+
 	// 一緒に着る服(任意)
-	var extra *Item
-	var extraImage []byte
-	var extraType string
-	if req.ExtraItemID != "" {
-		if req.ExtraItemID == req.ItemID {
+	for _, id := range req.ExtraItemIDs {
+		if seen[id] {
 			writeError(w, http.StatusBadRequest, "同じ服は組み合わせられません")
 			return
 		}
-		ex, err := findItem(ctx, req.ExtraItemID)
+		seen[id] = true
+		ex, err := findItem(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "組み合わせる服が見つかりません")
 			return
@@ -181,19 +190,32 @@ func tryOnHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 			return
 		}
 		if ex.Status != "on_sale" {
-			writeError(w, http.StatusBadRequest, "売り切れの服は組み合わせられません")
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("「%s」は売り切れなので組み合わせられません", ex.Title))
 			return
 		}
-		extraImage, extraType, err = loadItemImage(ctx, ex)
+		img, typ, err := loadItemImage(ctx, ex)
 		if errors.Is(err, errBadItemImage) {
-			writeError(w, http.StatusBadRequest, "組み合わせる服の写真は試着に使えません")
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("「%s」の写真は試着に使えません", ex.Title))
 			return
 		}
 		if err != nil {
 			internalError(w, "fetch extra item image", err)
 			return
 		}
-		extra = &ex
+		garments = append(garments, ex)
+		images = append(images, img)
+		types = append(types, typ)
+	}
+
+	bottoms := 0
+	for _, g := range garments {
+		if g.Category == "bottoms" {
+			bottoms++
+		}
+	}
+	if bottoms > 1 {
+		writeError(w, http.StatusBadRequest, "ボトムスは1着だけ選んでください")
+		return
 	}
 
 	client, err := getGenAIClient(ctx)
@@ -203,14 +225,17 @@ func tryOnHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 		return
 	}
 
-	parts := []*genai.Part{
-		genai.NewPartFromBytes(req.PersonImage, personType),
-		genai.NewPartFromBytes(itemImage, itemType),
+	parts := []*genai.Part{genai.NewPartFromBytes(req.PersonImage, personType)}
+	for i := range garments {
+		parts = append(parts, genai.NewPartFromBytes(images[i], types[i]))
 	}
 	prompt := tryOnPrompt
-	if extra != nil {
-		parts = append(parts, genai.NewPartFromBytes(extraImage, extraType))
-		prompt = fmt.Sprintf(comboPrompt, item.Title, categoryLabels[item.Category], extra.Title, categoryLabels[extra.Category])
+	if len(garments) > 1 {
+		lines := make([]string, len(garments))
+		for i, g := range garments {
+			lines[i] = fmt.Sprintf("%d枚目: 「%s」(%s)", i+2, g.Title, categoryLabels[g.Category])
+		}
+		prompt = fmt.Sprintf(outfitPrompt, len(garments)+1, strings.Join(lines, "\n"))
 	}
 	parts = append(parts, genai.NewPartFromText(prompt))
 
@@ -225,10 +250,6 @@ func tryOnHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 	}
 
 	// 写真の中身はログに出さない(かかった時間だけ残す)
-	extraID := ""
-	if extra != nil {
-		extraID = extra.ID
-	}
 	var texts []string
 	for _, cand := range resp.Candidates {
 		if cand.Content == nil {
@@ -236,7 +257,8 @@ func tryOnHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 		}
 		for _, part := range cand.Content.Parts {
 			if part.InlineData != nil && len(part.InlineData.Data) > 0 {
-				log.Printf("tryon ok: user=%s item=%s extra=%s %s", token.UID, item.ID, extraID, time.Since(start).Round(time.Millisecond))
+				log.Printf("tryon ok: user=%s item=%s extras=%s %s", token.UID, item.ID,
+					strings.Join(req.ExtraItemIDs, ","), time.Since(start).Round(time.Millisecond))
 				writeJSON(w, http.StatusOK, tryOnResponse{Image: part.InlineData.Data, MimeType: part.InlineData.MIMEType})
 				return
 			}

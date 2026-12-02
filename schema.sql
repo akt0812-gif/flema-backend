@@ -63,3 +63,13 @@ create table if not exists size_estimates (
                                               created_at datetime not null default current_timestamp,
                                               foreign key (item_id) references items(id)
 );
+
+create table if not exists cart_items (
+                                          user_id varchar(128) not null,
+                                          item_id char(26) not null,
+                                          created_at datetime not null default current_timestamp,
+                                          primary key (user_id, item_id),            -- 同じ商品は1人1回だけ
+                                          foreign key (user_id) references users(id),
+                                          foreign key (item_id) references items(id),
+                                          index idx_cart_user (user_id, created_at)
+);
