@@ -1,0 +1,101 @@
+package main
+
+import (
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestBuildListQuery(t *testing.T) {
+	tests := []struct {
+		name      string
+		params    string
+		wantWhere string // WHERE より後ろ・ORDER BY より前(空なら WHERE なし)
+		wantOrder string
+		wantArgs  []any
+	}{
+		{
+			name:      "条件なしは新しい順",
+			params:    "",
+			wantOrder: "i.created_at DESC, i.id DESC",
+		},
+		{
+			name:      "検索は OR をかっこでまとめる",
+			params:    "q=ニット",
+			wantWhere: "(i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?)",
+			wantOrder: "i.created_at DESC, i.id DESC",
+			wantArgs:  []any{"%ニット%", "%ニット%", "%ニット%"},
+		},
+		{
+			name:      "全部の条件と安い順",
+			params:    "q=a&category=bottoms&size=M&min_price=1000&max_price=5000&on_sale=1&sort=price_asc",
+			wantWhere: "(i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?) AND i.category = ? AND i.size_label = ? AND i.price >= ? AND i.price <= ? AND i.status = 'on_sale'",
+			wantOrder: "i.price ASC, i.created_at DESC, i.id DESC",
+			wantArgs:  []any{"%a%", "%a%", "%a%", "bottoms", "M", 1000, 5000},
+		},
+		{
+			name:      "いいねが多い順",
+			params:    "sort=likes",
+			wantOrder: "like_count DESC, i.created_at DESC, i.id DESC",
+		},
+		{
+			name:      "下限だけ",
+			params:    "min_price=3000",
+			wantWhere: "i.price >= ?",
+			wantOrder: "i.created_at DESC, i.id DESC",
+			wantArgs:  []any{3000},
+		},
+		{
+			name:      "on_sale が 1 以外なら絞らない",
+			params:    "on_sale=0",
+			wantOrder: "i.created_at DESC, i.id DESC",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v, _ := url.ParseQuery(tt.params)
+			query, args, msg := buildListQuery(v)
+			if msg != "" {
+				t.Fatalf("msg = %q, want OK", msg)
+			}
+			want := itemSelect
+			if tt.wantWhere != "" {
+				want += " WHERE " + tt.wantWhere
+			}
+			want += " ORDER BY " + tt.wantOrder + " LIMIT 100"
+			if query != want {
+				t.Errorf("query の後ろ:\n got  %q\n want %q", strings.TrimPrefix(query, itemSelect), strings.TrimPrefix(want, itemSelect))
+			}
+			if len(args) != 0 || len(tt.wantArgs) != 0 {
+				if !reflect.DeepEqual(args, tt.wantArgs) {
+					t.Errorf("args = %v, want %v", args, tt.wantArgs)
+				}
+			}
+		})
+	}
+}
+
+func TestBuildListQueryErrors(t *testing.T) {
+	tests := []struct {
+		params string
+		want   string
+	}{
+		{"category=shoes", "種類の指定が正しくありません"},
+		{"size=XXL", "サイズの指定が正しくありません"},
+		{"min_price=abc", "価格は0以上の数字で入力してください"},
+		{"max_price=-1", "価格は0以上の数字で入力してください"},
+		{"min_price=5000&max_price=1000", "価格は「下限〜上限」の順に入力してください"},
+		{"sort=random", "並べ替えの指定が正しくありません"},
+		// SQL を書き込もうとしても、並べ替えには使われない
+		{"sort=price%3BDROP%20TABLE%20items", "並べ替えの指定が正しくありません"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.params, func(t *testing.T) {
+			v, _ := url.ParseQuery(tt.params)
+			if _, _, msg := buildListQuery(v); msg != tt.want {
+				t.Errorf("msg = %q, want %q", msg, tt.want)
+			}
+		})
+	}
+}

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -137,18 +139,93 @@ func internalError(w http.ResponseWriter, where string, err error) {
 	writeError(w, http.StatusInternalServerError, "サーバーでエラーが発生しました")
 }
 
-// GET /items(?q= で検索)
-func listItemsHandler(w http.ResponseWriter, r *http.Request) {
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	query := itemSelect
+// 一覧の並べ替え(sort=)と、それに使う ORDER BY。同じ値のときは新しい順
+var itemSorts = map[string]string{
+	"":           "i.created_at DESC, i.id DESC",
+	"new":        "i.created_at DESC, i.id DESC",
+	"price_asc":  "i.price ASC, i.created_at DESC, i.id DESC",
+	"price_desc": "i.price DESC, i.created_at DESC, i.id DESC",
+	"likes":      "like_count DESC, i.created_at DESC, i.id DESC",
+}
+
+// 価格の入力を読む(空なら nil)
+func parsePrice(s string) (*int, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, true
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return nil, false
+	}
+	return &n, true
+}
+
+// 一覧の検索・絞り込み・並べ替えの条件から SQL を作る。
+// 入力の値は SQL に直接書かず、? で渡す(SQL インジェクション対策)。
+// 問題があれば、画面に出すメッセージを返す
+func buildListQuery(v url.Values) (string, []any, string) {
+	var conds []string
 	var args []any
-	if q != "" {
+
+	if q := strings.TrimSpace(v.Get("q")); q != "" {
 		like := "%" + likeEscaper.Replace(q) + "%"
-		query += " WHERE i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?"
+		conds = append(conds, "(i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?)")
 		args = append(args, like, like, like)
 	}
-	query += " ORDER BY i.created_at DESC, i.id DESC LIMIT 100"
+	if c := v.Get("category"); c != "" {
+		if !validCategories[c] {
+			return "", nil, "種類の指定が正しくありません"
+		}
+		conds = append(conds, "i.category = ?")
+		args = append(args, c)
+	}
+	if size := v.Get("size"); size != "" {
+		if !validSizes[size] {
+			return "", nil, "サイズの指定が正しくありません"
+		}
+		conds = append(conds, "i.size_label = ?")
+		args = append(args, size)
+	}
+	minPrice, ok1 := parsePrice(v.Get("min_price"))
+	maxPrice, ok2 := parsePrice(v.Get("max_price"))
+	if !ok1 || !ok2 {
+		return "", nil, "価格は0以上の数字で入力してください"
+	}
+	if minPrice != nil && maxPrice != nil && *minPrice > *maxPrice {
+		return "", nil, "価格は「下限〜上限」の順に入力してください"
+	}
+	if minPrice != nil {
+		conds = append(conds, "i.price >= ?")
+		args = append(args, *minPrice)
+	}
+	if maxPrice != nil {
+		conds = append(conds, "i.price <= ?")
+		args = append(args, *maxPrice)
+	}
+	if v.Get("on_sale") == "1" {
+		conds = append(conds, "i.status = 'on_sale'")
+	}
+	order, ok := itemSorts[v.Get("sort")]
+	if !ok {
+		return "", nil, "並べ替えの指定が正しくありません"
+	}
 
+	query := itemSelect
+	if len(conds) > 0 {
+		query += " WHERE " + strings.Join(conds, " AND ")
+	}
+	query += " ORDER BY " + order + " LIMIT 100"
+	return query, args, ""
+}
+
+// GET /items(?q= 検索、category・size・min_price・max_price・on_sale=1 で絞り込み、sort= で並べ替え)
+func listItemsHandler(w http.ResponseWriter, r *http.Request) {
+	query, args, msg := buildListQuery(r.URL.Query())
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
 	items, err := queryItems(r.Context(), query, args...)
 	if err != nil {
 		internalError(w, "list items", err)
