@@ -1,0 +1,20 @@
+# push や Pull Request のたびに、GitHub が自動で Go のチェックとテストを動かす
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: go vet(よくある書き間違いのチェック)
+        run: go vet ./...
+      - name: go test(テスト)
+        run: go test ./...
