@@ -109,3 +109,16 @@ create table if not exists offers (
                                       index idx_offers_item (item_id, status),
                                       index idx_offers_buyer (buyer_id, status)
 );
+
+create table if not exists notifications (
+                                               id char(26) not null primary key,
+                                               user_id varchar(128) not null,             -- 知らせる相手
+                                               kind varchar(20) not null,                 -- price_drop など
+                                               item_id char(26) not null,
+                                               body varchar(300) not null,
+                                               read_at datetime null,                     -- 読んだ時刻(まだなら null)
+                                               created_at datetime not null default current_timestamp,
+                                               foreign key (user_id) references users(id),
+                                               foreign key (item_id) references items(id),
+                                               index idx_notifications_user (user_id, id)
+  );

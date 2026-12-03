@@ -11,7 +11,7 @@ func TestBuildListQuery(t *testing.T) {
 	tests := []struct {
 		name      string
 		params    string
-		wantWhere string // WHERE より後ろ・ORDER BY より前(空なら WHERE なし)
+		wantWhere string // WHERE より後ろ・ORDER BY より前(取り下げ中を除く条件は、いつも先頭に付く)
 		wantOrder string
 		wantArgs  []any
 	}{
@@ -59,11 +59,11 @@ func TestBuildListQuery(t *testing.T) {
 			if msg != "" {
 				t.Fatalf("msg = %q, want OK", msg)
 			}
-			want := itemSelect
+			where := "i.status <> 'hidden'"
 			if tt.wantWhere != "" {
-				want += " WHERE " + tt.wantWhere
+				where += " AND " + tt.wantWhere
 			}
-			want += " ORDER BY " + tt.wantOrder + " LIMIT 100"
+			want := itemSelect + " WHERE " + where + " ORDER BY " + tt.wantOrder + " LIMIT 100"
 			if query != want {
 				t.Errorf("query の後ろ:\n got  %q\n want %q", strings.TrimPrefix(query, itemSelect), strings.TrimPrefix(want, itemSelect))
 			}

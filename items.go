@@ -165,7 +165,7 @@ func parsePrice(s string) (*int, bool) {
 // 入力の値は SQL に直接書かず、? で渡す(SQL インジェクション対策)。
 // 問題があれば、画面に出すメッセージを返す
 func buildListQuery(v url.Values) (string, []any, string) {
-	var conds []string
+	conds := []string{"i.status <> 'hidden'"} // 取り下げ中の商品は、一覧・検索に出さない
 	var args []any
 
 	if q := strings.TrimSpace(v.Get("q")); q != "" {
@@ -243,6 +243,11 @@ func getItemHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		internalError(w, "get item", err)
+		return
+	}
+	// 取り下げ中の商品は、出品者にだけ見せる
+	if it.Status == "hidden" && optionalUID(r) != it.SellerID {
+		writeError(w, http.StatusNotFound, "商品が見つかりません")
 		return
 	}
 	writeJSON(w, http.StatusOK, it)
