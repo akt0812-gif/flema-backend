@@ -1,0 +1,120 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"firebase.google.com/go/v4/auth"
+	"google.golang.org/genai"
+)
+
+type listingAssistRequest struct {
+	Image []byte `json:"image"` // 出品する服の写真(base64 で届く。保存しない)
+}
+
+// AI の出品の下書き
+type ListingDraft struct {
+	IsClothing  bool   `json:"is_clothing"` // 服の写真か
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Category    string `json:"category"` // tops / bottoms
+	Brand       string `json:"brand"`    // 分からなければ ""
+	MarketAdvice
+}
+
+// AI の下書きを確かめて、前後の空白を取る(おかしければ false)
+func checkListingDraft(d *ListingDraft) bool {
+	d.Title = strings.TrimSpace(d.Title)
+	d.Description = strings.TrimSpace(d.Description)
+	d.Brand = strings.TrimSpace(d.Brand)
+	d.MarketReason = strings.TrimSpace(d.MarketReason)
+	if n := utf8.RuneCountInString(d.Title); n < 1 || n > 40 {
+		return false
+	}
+	if n := utf8.RuneCountInString(d.Description); n < 1 || n > 500 {
+		return false
+	}
+	if !validCategories[d.Category] {
+		return false
+	}
+	if utf8.RuneCountInString(d.Brand) > 50 {
+		return false
+	}
+	return validMarket(d.MarketAdvice)
+}
+
+// POST /listing-assist(写真から、商品名・説明・種類・ブランド・値段の目安を下書きする)
+func listingAssistHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	r.Body = http.MaxBytesReader(w, r.Body, 15<<20)
+
+	var req listingAssistRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Image) == 0 {
+		writeError(w, http.StatusBadRequest, "写真を読み取れませんでした")
+		return
+	}
+	imageType := http.DetectContentType(req.Image)
+	if !tryOnImageTypes[imageType] {
+		writeError(w, http.StatusBadRequest, "JPEG か PNG の写真を選んでください")
+		return
+	}
+
+	// 値段の目安の手がかりに、このアプリの服の値段を DB から取り出して渡す
+	recent, err := queryItems(ctx,
+		itemSelect+" WHERE i.status <> 'hidden' ORDER BY i.created_at DESC, i.id DESC LIMIT 20")
+	if err != nil {
+		internalError(w, "list items for listing assist", err)
+		return
+	}
+	var lines []string
+	for _, it := range recent {
+		state := "販売中"
+		if it.Status == "sold" {
+			state = "売り切れ"
+		}
+		lines = append(lines, fmt.Sprintf("- %s %s", describeItem(it), state))
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "- (なし)")
+	}
+
+	parts := []*genai.Part{
+		genai.NewPartFromText("【出品する服の写真】"),
+		genai.NewPartFromBytes(req.Image, imageType),
+		genai.NewPartFromText("【このアプリの服と値段】\n" + strings.Join(lines, "\n")),
+		genai.NewPartFromText(`あなたは古着のフリマに詳しいアドバイザーです。写真の服を出品するための下書きを作ってください。
+- is_clothing: 写真が服(トップスかボトムス)なら true。服でない・人が写っていて服が分からない・不適切な写真なら false
+- title: 商品名(25文字以内)。色と服の種類が分かる名前に。「美品」など写真で確かめられない言葉は入れない
+- description: 商品の説明(250文字以内、です・ます調)。写真から分かる色・形・素材感・合わせ方を書き、最後の行に「【状態】着用回数や汚れの有無を書いてください」を入れる。写真から分からないこと(素材の名前・サイズ)は断定しない
+- category: "tops" か "bottoms"
+- brand: タグやロゴから読み取れたブランド名。分からなければ ""
+- market_low・market_high: 古着として売れそうな値段の幅(円・整数)。【このアプリの服と値段】も参考にする
+- market_reason: 値段の根拠(80文字以内)。言い切らず「〜と考えられます」のように書く
+
+次の形の JSON だけを返してください。
+{"is_clothing":true,"title":"商品名","description":"説明","category":"tops","brand":"","market_low":3000,"market_high":4000,"market_reason":"根拠"}`),
+	}
+
+	var d ListingDraft
+	if err := generateJSON(ctx, parts, &d); err != nil {
+		writeAIError(w, "listing assist", err)
+		return
+	}
+	if !d.IsClothing {
+		writeError(w, http.StatusBadRequest, "服の写真に見えませんでした。服全体が写った写真を選んでください")
+		return
+	}
+	if !checkListingDraft(&d) {
+		writeAIError(w, "listing assist", fmt.Errorf("invalid listing draft: %+v", d))
+		return
+	}
+	log.Printf("listing assist ok: user=%s category=%s", token.UID, d.Category)
+	writeJSON(w, http.StatusOK, d)
+}
