@@ -87,6 +87,7 @@ func main() {
 	mux.HandleFunc("POST /tryon", requireAuth(tryOnHandler))
 	mux.HandleFunc("POST /items/{id}/outfits", requireAuth(outfitSuggestHandler))
 	mux.HandleFunc("POST /listing-assist", requireAuth(listingAssistHandler))
+	mux.HandleFunc("POST /ai-search", requireAuth(aiSearchHandler))
 
 	// Cloud Run は環境変数 PORT でポート番号を渡すため、それを優先する。ローカル実行時は 8080 を使う。
 	port := os.Getenv("PORT")

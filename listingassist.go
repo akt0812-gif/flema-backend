@@ -23,8 +23,11 @@ type ListingDraft struct {
 	IsClothing  bool   `json:"is_clothing"` // 服の写真か
 	Title       string `json:"title"`
 	Description string `json:"description"`
-	Category    string `json:"category"` // tops / bottoms
-	Brand       string `json:"brand"`    // 分からなければ ""
+	Category    string `json:"category"`    // tops / bottoms(小分類から Go で決める)
+	Subcategory string `json:"subcategory"` // 小分類(catalog.go)
+	Color       string `json:"color"`       // 色(catalog.go)
+	Gender      string `json:"gender"`      // mens / womens / unisex
+	Brand       string `json:"brand"`       // 分からなければ ""
 	MarketAdvice
 }
 
@@ -40,7 +43,14 @@ func checkListingDraft(d *ListingDraft) bool {
 	if n := utf8.RuneCountInString(d.Description); n < 1 || n > 500 {
 		return false
 	}
-	if !validCategories[d.Category] {
+	d.Category = categoryOfSubcategory(d.Subcategory)
+	if d.Category == "" {
+		return false
+	}
+	if _, ok := colorLabels[d.Color]; !ok {
+		return false
+	}
+	if _, ok := genderLabels[d.Gender]; !ok {
 		return false
 	}
 	if utf8.RuneCountInString(d.Brand) > 50 {
@@ -90,16 +100,18 @@ func listingAssistHandler(w http.ResponseWriter, r *http.Request, token *auth.To
 		genai.NewPartFromBytes(req.Image, imageType),
 		genai.NewPartFromText("【このアプリの服と値段】\n" + strings.Join(lines, "\n")),
 		genai.NewPartFromText(`あなたは古着のフリマに詳しいアドバイザーです。写真の服を出品するための下書きを作ってください。
-- is_clothing: 写真が服(トップスかボトムス)なら true。服でない・人が写っていて服が分からない・不適切な写真なら false
+- is_clothing: 写真が服(トップス・アウター・パンツ・スカート)なら true。服でない・人が写っていて服が分からない・不適切な写真なら false
 - title: 商品名(25文字以内)。色と服の種類が分かる名前に。「美品」など写真で確かめられない言葉は入れない
 - description: 商品の説明(250文字以内、です・ます調)。写真から分かる色・形・素材感・合わせ方を書き、最後の行に「【状態】着用回数や汚れの有無を書いてください」を入れる。写真から分からないこと(素材の名前・サイズ)は断定しない
-- category: "tops" か "bottoms"
+- subcategory: 服の分類。次の中から1つ選び、英語の値だけを書く: ` + subcategoryChoices() + `
+- color: いちばん広く使われている色。次の中から1つ選び、英語の値だけを書く(柄物や3色以上なら multi): ` + colorChoices() + `
+- gender: 形やサイズ感から、"mens"(メンズ)・"womens"(レディース)・"unisex"(男女兼用)のどれか。はっきり分からなければ "unisex"
 - brand: タグやロゴから読み取れたブランド名。分からなければ ""
 - market_low・market_high: 古着として売れそうな値段の幅(円・整数)。【このアプリの服と値段】も参考にする
 - market_reason: 値段の根拠(80文字以内)。言い切らず「〜と考えられます」のように書く
 
 次の形の JSON だけを返してください。
-{"is_clothing":true,"title":"商品名","description":"説明","category":"tops","brand":"","market_low":3000,"market_high":4000,"market_reason":"根拠"}`),
+{"is_clothing":true,"title":"商品名","description":"説明","subcategory":"knit","color":"black","gender":"unisex","brand":"","market_low":3000,"market_high":4000,"market_reason":"根拠"}`),
 	}
 
 	var d ListingDraft
@@ -115,6 +127,6 @@ func listingAssistHandler(w http.ResponseWriter, r *http.Request, token *auth.To
 		writeAIError(w, "listing assist", fmt.Errorf("invalid listing draft: %+v", d))
 		return
 	}
-	log.Printf("listing assist ok: user=%s category=%s", token.UID, d.Category)
+	log.Printf("listing assist ok: user=%s subcategory=%s color=%s gender=%s", token.UID, d.Subcategory, d.Color, d.Gender)
 	writeJSON(w, http.StatusOK, d)
 }

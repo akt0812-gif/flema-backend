@@ -80,11 +80,11 @@ func editItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) 
 	}
 
 	res, err := db.ExecContext(ctx, `
-UPDATE items SET title = ?, description = ?, category = ?, price = ?, size_label = ?, brand = ?,
+UPDATE items SET title = ?, description = ?, category = ?, subcategory = ?, color = ?, gender = ?, price = ?, size_label = ?, brand = ?,
        length_cm = ?, width_cm = ?, shoulder_cm = ?, sleeve_cm = ?,
        inseam_cm = ?, rise_cm = ?, waist_min_cm = ?, waist_max_cm = ?, hip_cm = ?, thigh_cm = ?, hem_cm = ?, image_url = ?
 WHERE id = ? AND seller_id = ? AND status <> 'sold'`,
-		req.Title, req.Description, req.Category, req.Price, req.SizeLabel, req.Brand,
+		req.Title, req.Description, req.Category, req.Subcategory, req.Color, req.Gender, req.Price, req.SizeLabel, req.Brand,
 		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm,
 		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm, req.ImageURL,
 		before.ID, token.UID)

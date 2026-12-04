@@ -128,7 +128,15 @@ func describeItem(it Item) string {
 	if it.Brand != nil {
 		brand = " / " + *it.Brand
 	}
-	return fmt.Sprintf("「%s」(%s / サイズ %s / ¥%d%s)", it.Title, categoryLabels[it.Category], it.SizeLabel, it.Price, brand)
+	color := ""
+	if l, ok := colorLabels[it.Color]; ok {
+		color = " / " + l
+	}
+	gender := ""
+	if l, ok := genderLabels[it.Gender]; ok {
+		gender = l + " "
+	}
+	return fmt.Sprintf("「%s」(%s%s%s / サイズ %s / ¥%d%s)", it.Title, gender, subcategoryLabel(it), color, it.SizeLabel, it.Price, brand)
 }
 
 // POST /items/{id}/outfits(この服に合うコーデを、販売中の服から AI が2つ提案する。結果は保存しない)

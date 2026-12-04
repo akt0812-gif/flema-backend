@@ -24,7 +24,10 @@ type Item struct {
 	SellerName  string  `json:"seller_name"`
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
-	Category    string  `json:"category"` // tops / bottoms
+	Category    string  `json:"category"`    // tops / bottoms(試着・サイズで使う。小分類から決まる)
+	Subcategory string  `json:"subcategory"` // 小分類(knit・slacks など。catalog.go)
+	Color       string  `json:"color"`       // 色(black など。古い商品は "")
+	Gender      string  `json:"gender"`      // mens / womens / unisex
 	Price       int     `json:"price"`
 	SizeLabel   string  `json:"size_label"`
 	Brand       *string `json:"brand"`
@@ -50,7 +53,10 @@ type Item struct {
 type createItemRequest struct {
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
-	Category    string  `json:"category"`
+	Category    string  `json:"category"` // 送られてきても使わず、小分類から決める
+	Subcategory string  `json:"subcategory"`
+	Color       string  `json:"color"`
+	Gender      string  `json:"gender"`
 	Price       int     `json:"price"`
 	SizeLabel   string  `json:"size_label"`
 	Brand       *string `json:"brand"`
@@ -73,7 +79,7 @@ var validCategories = map[string]bool{"tops": true, "bottoms": true}
 
 // 商品と出品者の名前(と、いいねの数)をまとめて取る SELECT(後ろに WHERE などを足して使う)
 const itemSelect = `
-SELECT i.id, i.seller_id, u.name, i.title, i.description, i.category, i.price, i.size_label, i.brand,
+SELECT i.id, i.seller_id, u.name, i.title, i.description, i.category, i.subcategory, i.color, i.gender, i.price, i.size_label, i.brand,
        i.length_cm, i.width_cm, i.shoulder_cm, i.sleeve_cm,
        i.inseam_cm, i.rise_cm, i.waist_min_cm, i.waist_max_cm, i.hip_cm, i.thigh_cm, i.hem_cm,
        i.image_url, i.status, i.created_at,
@@ -90,7 +96,7 @@ type rowScanner interface {
 
 func scanItem(s rowScanner) (Item, error) {
 	var it Item
-	err := s.Scan(&it.ID, &it.SellerID, &it.SellerName, &it.Title, &it.Description, &it.Category, &it.Price,
+	err := s.Scan(&it.ID, &it.SellerID, &it.SellerName, &it.Title, &it.Description, &it.Category, &it.Subcategory, &it.Color, &it.Gender, &it.Price,
 		&it.SizeLabel, &it.Brand,
 		&it.LengthCm, &it.WidthCm, &it.ShoulderCm, &it.SleeveCm,
 		&it.InseamCm, &it.RiseCm, &it.WaistMinCm, &it.WaistMaxCm, &it.HipCm, &it.ThighCm, &it.HemCm,
@@ -179,6 +185,52 @@ func buildListQuery(v url.Values) (string, []any, string) {
 		}
 		conds = append(conds, "i.category = ?")
 		args = append(args, c)
+	}
+	// 分類: sub=(小分類)があればそれ、なければ group=(大分類)に入る小分類のどれか
+	if sub := v.Get("sub"); sub != "" {
+		if _, ok := subcategoryByID[sub]; !ok {
+			return "", nil, "分類の指定が正しくありません"
+		}
+		conds = append(conds, "i.subcategory = ?")
+		args = append(args, sub)
+	} else if g := v.Get("group"); g != "" {
+		if _, ok := groupByID[g]; !ok {
+			return "", nil, "分類の指定が正しくありません"
+		}
+		ids := subcategoriesOfGroup(g)
+		conds = append(conds, "i.subcategory IN (?"+strings.Repeat(", ?", len(ids)-1)+")")
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
+	// メンズ・レディース: 男女兼用の服は、どちらを選んでも出す
+	if g := v.Get("gender"); g != "" {
+		if _, ok := genderLabels[g]; !ok {
+			return "", nil, "メンズ・レディースの指定が正しくありません"
+		}
+		if g == "unisex" {
+			conds = append(conds, "i.gender = ?")
+			args = append(args, g)
+		} else {
+			conds = append(conds, "i.gender IN (?, ?)")
+			args = append(args, g, "unisex")
+		}
+	}
+	// 色: color=black,navy のようにいくつでも(どれかに当てはまれば出す)
+	if c := strings.TrimSpace(v.Get("color")); c != "" {
+		var picked []any
+		seen := map[string]bool{}
+		for _, id := range strings.Split(c, ",") {
+			if _, ok := colorLabels[id]; !ok {
+				return "", nil, "色の指定が正しくありません"
+			}
+			if !seen[id] {
+				seen[id] = true
+				picked = append(picked, id)
+			}
+		}
+		conds = append(conds, "i.color IN (?"+strings.Repeat(", ?", len(picked)-1)+")")
+		args = append(args, picked...)
 	}
 	if size := v.Get("size"); size != "" {
 		if !validSizes[size] {
@@ -301,11 +353,11 @@ func createItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token
 
 	id := ulid.Make().String()
 	_, err = db.ExecContext(ctx, `
-INSERT INTO items (id, seller_id, title, description, category, price, size_label, brand,
+INSERT INTO items (id, seller_id, title, description, category, subcategory, color, gender, price, size_label, brand,
                    length_cm, width_cm, shoulder_cm, sleeve_cm,
                    inseam_cm, rise_cm, waist_min_cm, waist_max_cm, hip_cm, thigh_cm, hem_cm, image_url)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, token.UID, req.Title, req.Description, req.Category, req.Price, req.SizeLabel, req.Brand,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, token.UID, req.Title, req.Description, req.Category, req.Subcategory, req.Color, req.Gender, req.Price, req.SizeLabel, req.Brand,
 		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm,
 		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm, req.ImageURL)
 	if err != nil {
@@ -329,8 +381,16 @@ func validateItem(req *createItemRequest, uid string) string {
 	if n := utf8.RuneCountInString(req.Description); n < 1 || n > 1000 {
 		return "商品の説明は1〜1000文字で入力してください"
 	}
-	if !validCategories[req.Category] {
-		return "服の種類を選んでください"
+	// tops / bottoms は小分類から決める
+	req.Category = categoryOfSubcategory(req.Subcategory)
+	if req.Category == "" {
+		return "服の分類を選んでください"
+	}
+	if _, ok := colorLabels[req.Color]; !ok {
+		return "服の色を選んでください"
+	}
+	if _, ok := genderLabels[req.Gender]; !ok {
+		return "メンズ・レディース・男女兼用のどれかを選んでください"
 	}
 	if req.Price < 300 || req.Price > 9999999 {
 		return "価格は300〜9,999,999円で入力してください"

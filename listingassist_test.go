@@ -11,7 +11,9 @@ func TestCheckListingDraft(t *testing.T) {
 			IsClothing:   true,
 			Title:        " 白いクルーネックニット ",
 			Description:  "やわらかい印象のニットです。\n【状態】着用回数や汚れの有無を書いてください",
-			Category:     "tops",
+			Subcategory:  "knit",
+			Color:        "white",
+			Gender:       "womens",
 			Brand:        "",
 			MarketAdvice: MarketAdvice{3000, 4000, "似た服の値段から考えられます"},
 		}
@@ -26,7 +28,9 @@ func TestCheckListingDraft(t *testing.T) {
 		{"商品名が空", func(d *ListingDraft) { d.Title = "  " }, false},
 		{"商品名が長すぎる", func(d *ListingDraft) { d.Title = strings.Repeat("あ", 41) }, false},
 		{"説明が長すぎる", func(d *ListingDraft) { d.Description = strings.Repeat("あ", 501) }, false},
-		{"種類がない", func(d *ListingDraft) { d.Category = "shoes" }, false},
+		{"分類がない", func(d *ListingDraft) { d.Subcategory = "shoes" }, false},
+		{"色がない", func(d *ListingDraft) { d.Color = "gold" }, false},
+		{"メンズ・レディースがない", func(d *ListingDraft) { d.Gender = "" }, false},
 		{"ブランドが長すぎる", func(d *ListingDraft) { d.Brand = strings.Repeat("a", 51) }, false},
 		{"値段の幅が逆", func(d *ListingDraft) { d.MarketLow, d.MarketHigh = 5000, 4000 }, false},
 	}

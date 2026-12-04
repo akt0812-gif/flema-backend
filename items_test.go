@@ -43,7 +43,9 @@ func validRequest(uid string) createItemRequest {
 	return createItemRequest{
 		Title:       "ニット",
 		Description: "白いニットです",
-		Category:    "tops",
+		Subcategory: "knit",
+		Color:       "white",
+		Gender:      "unisex",
 		Price:       3000,
 		SizeLabel:   "M",
 		ImageURL:    imageURL(uid),
@@ -62,14 +64,18 @@ func TestValidateItemErrors(t *testing.T) {
 		{"商品名が空", func(r *createItemRequest) { r.Title = "" }, "商品名は1〜100文字で入力してください"},
 		{"商品名が101文字", func(r *createItemRequest) { r.Title = strings.Repeat("あ", 101) }, "商品名は1〜100文字で入力してください"},
 		{"説明が空", func(r *createItemRequest) { r.Description = "" }, "商品の説明は1〜1000文字で入力してください"},
-		{"種類がない", func(r *createItemRequest) { r.Category = "shoes" }, "服の種類を選んでください"},
+		{"分類がない", func(r *createItemRequest) { r.Subcategory = "shoes" }, "服の分類を選んでください"},
+		{"分類が空", func(r *createItemRequest) { r.Subcategory = "" }, "服の分類を選んでください"},
+		{"色がない", func(r *createItemRequest) { r.Color = "gold" }, "服の色を選んでください"},
+		{"色が空", func(r *createItemRequest) { r.Color = "" }, "服の色を選んでください"},
+		{"メンズ・レディースがない", func(r *createItemRequest) { r.Gender = "kids" }, "メンズ・レディース・男女兼用のどれかを選んでください"},
 		{"価格が安すぎる", func(r *createItemRequest) { r.Price = 299 }, "価格は300〜9,999,999円で入力してください"},
 		{"価格が高すぎる", func(r *createItemRequest) { r.Price = 10000000 }, "価格は300〜9,999,999円で入力してください"},
 		{"サイズがない", func(r *createItemRequest) { r.SizeLabel = "XXL" }, "サイズを選んでください"},
 		{"実寸が大きすぎる", func(r *createItemRequest) { r.LengthCm = intPtr(301) }, "実寸は1〜300cmで入力してください"},
 		{"実寸が0", func(r *createItemRequest) { r.LengthCm = intPtr(0) }, "実寸は1〜300cmで入力してください"},
 		{"ウエストが逆の順番", func(r *createItemRequest) {
-			r.Category = "bottoms"
+			r.Subcategory = "slacks"
 			r.WaistMinCm, r.WaistMaxCm = intPtr(80), intPtr(70)
 		}, "ウエストは「小さいほう〜大きいほう」の順に入力してください"},
 		{"他の人の写真", func(r *createItemRequest) { r.ImageURL = imageURL("someone") }, "商品の写真が正しくありません"},
@@ -105,7 +111,7 @@ func TestValidateItemDropsMeasuresOfOtherCategory(t *testing.T) {
 
 	// ボトムスなのにトップスの実寸が送られてきたら、捨てる
 	req = validRequest("user1")
-	req.Category = "bottoms"
+	req.Subcategory = "slacks"
 	req.LengthCm = intPtr(68)
 	req.InseamCm = intPtr(70)
 	if msg := validateItem(&req, "user1"); msg != "" {
@@ -119,6 +125,28 @@ func TestValidateItemDropsMeasuresOfOtherCategory(t *testing.T) {
 	}
 }
 
+// category は小分類から決まる(送られてきた category は使わない)
+func TestValidateItemSetsCategory(t *testing.T) {
+	t.Setenv("FIREBASE_STORAGE_BUCKET", "")
+
+	tests := []struct{ sub, want string }{
+		{"knit", "tops"},
+		{"coat", "tops"}, // アウターも上に着る服
+		{"denim", "bottoms"},
+		{"skirt", "bottoms"},
+	}
+	for _, tt := range tests {
+		req := validRequest("user1")
+		req.Subcategory = tt.sub
+		req.Category = "shoes"
+		if msg := validateItem(&req, "user1"); msg != "" {
+			t.Fatalf("%s: validateItem() = %q, want OK", tt.sub, msg)
+		}
+		if req.Category != tt.want {
+			t.Errorf("%s: category = %q, want %q", tt.sub, req.Category, tt.want)
+		}
+	}
+}
 func TestValidateItemWaist(t *testing.T) {
 	t.Setenv("FIREBASE_STORAGE_BUCKET", "")
 
@@ -135,7 +163,7 @@ func TestValidateItemWaist(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := validRequest("user1")
-			req.Category = "bottoms"
+			req.Subcategory = "slacks"
 			req.WaistMinCm, req.WaistMaxCm = tt.min, tt.max
 			if msg := validateItem(&req, "user1"); msg != "" {
 				t.Fatalf("validateItem() = %q, want OK", msg)

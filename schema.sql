@@ -11,6 +11,9 @@ create table if not exists items (
                                      title varchar(100) not null,
                                      description text not null,
                                      category varchar(10) not null default 'tops',  -- tops / bottoms
+                                     subcategory varchar(20) not null default '', -- 小分類(knit・slacks など)
+                                     color varchar(10) not null default '',       -- 色(black など)
+                                     gender varchar(10) not null default 'unisex', -- mens / womens / unisex
                                      price int not null,
                                      size_label varchar(10) not null,           -- S / M / L / XL / フリー
                                      brand varchar(50) null,                    -- 任意
