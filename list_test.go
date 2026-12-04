@@ -87,7 +87,7 @@ func TestBuildListQuery(t *testing.T) {
 			if msg != "" {
 				t.Fatalf("msg = %q, want OK", msg)
 			}
-			where := "i.status <> 'hidden'"
+			where := "i.status IN ('on_sale', 'sold')"
 			if tt.wantWhere != "" {
 				where += " AND " + tt.wantWhere
 			}

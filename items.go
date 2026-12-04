@@ -37,17 +37,18 @@ type Item struct {
 	ShoulderCm *int `json:"shoulder_cm"`
 	SleeveCm   *int `json:"sleeve_cm"`
 	// ボトムスの実寸(cm、任意。ウエスト・ヒップ・もも・裾は一周の長さ)
-	InseamCm   *int      `json:"inseam_cm"`
-	RiseCm     *int      `json:"rise_cm"`
-	WaistMinCm *int      `json:"waist_min_cm"`
-	WaistMaxCm *int      `json:"waist_max_cm"`
-	HipCm      *int      `json:"hip_cm"`
-	ThighCm    *int      `json:"thigh_cm"`
-	HemCm      *int      `json:"hem_cm"`
-	ImageURL   string    `json:"image_url"`
-	Status     string    `json:"status"`
-	CreatedAt  time.Time `json:"created_at"`
-	LikeCount  int       `json:"like_count"` // いいねの数
+	InseamCm       *int      `json:"inseam_cm"`
+	RiseCm         *int      `json:"rise_cm"`
+	WaistMinCm     *int      `json:"waist_min_cm"`
+	WaistMaxCm     *int      `json:"waist_max_cm"`
+	HipCm          *int      `json:"hip_cm"`
+	ThighCm        *int      `json:"thigh_cm"`
+	HemCm          *int      `json:"hem_cm"`
+	ImageURL       string    `json:"image_url"`
+	Status         string    `json:"status"`          // on_sale / sold / hidden(取り下げ)/ pending(確認待ち)/ rejected(却下)
+	ModerationNote string    `json:"moderation_note"` // 確認待ち・却下の理由(AI か管理者が書く)
+	CreatedAt      time.Time `json:"created_at"`
+	LikeCount      int       `json:"like_count"` // いいねの数
 }
 
 type createItemRequest struct {
@@ -82,7 +83,7 @@ const itemSelect = `
 SELECT i.id, i.seller_id, u.name, i.title, i.description, i.category, i.subcategory, i.color, i.gender, i.price, i.size_label, i.brand,
        i.length_cm, i.width_cm, i.shoulder_cm, i.sleeve_cm,
        i.inseam_cm, i.rise_cm, i.waist_min_cm, i.waist_max_cm, i.hip_cm, i.thigh_cm, i.hem_cm,
-       i.image_url, i.status, i.created_at,
+       i.image_url, i.status, i.moderation_note, i.created_at,
        (SELECT COUNT(*) FROM likes l WHERE l.item_id = i.id) AS like_count
 FROM items i
 JOIN users u ON u.id = i.seller_id`
@@ -100,7 +101,7 @@ func scanItem(s rowScanner) (Item, error) {
 		&it.SizeLabel, &it.Brand,
 		&it.LengthCm, &it.WidthCm, &it.ShoulderCm, &it.SleeveCm,
 		&it.InseamCm, &it.RiseCm, &it.WaistMinCm, &it.WaistMaxCm, &it.HipCm, &it.ThighCm, &it.HemCm,
-		&it.ImageURL, &it.Status, &it.CreatedAt, &it.LikeCount)
+		&it.ImageURL, &it.Status, &it.ModerationNote, &it.CreatedAt, &it.LikeCount)
 	return it, err
 }
 
@@ -171,7 +172,7 @@ func parsePrice(s string) (*int, bool) {
 // 入力の値は SQL に直接書かず、? で渡す(SQL インジェクション対策)。
 // 問題があれば、画面に出すメッセージを返す
 func buildListQuery(v url.Values) (string, []any, string) {
-	conds := []string{"i.status <> 'hidden'"} // 取り下げ中の商品は、一覧・検索に出さない
+	conds := []string{"i.status IN ('on_sale', 'sold')"} // 取り下げ中・確認待ち・却下の商品は、一覧・検索に出さない
 	var args []any
 
 	if q := strings.TrimSpace(v.Get("q")); q != "" {
@@ -297,10 +298,13 @@ func getItemHandler(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "get item", err)
 		return
 	}
-	// 取り下げ中の商品は、出品者にだけ見せる
-	if it.Status == "hidden" && optionalUID(r) != it.SellerID {
-		writeError(w, http.StatusNotFound, "商品が見つかりません")
-		return
+	// 取り下げ中・確認待ち・却下の商品は、出品者と管理者にだけ見せる
+	if it.Status != "on_sale" && it.Status != "sold" {
+		uid := optionalUID(r)
+		if uid != it.SellerID && userRole(r.Context(), uid) != "admin" {
+			writeError(w, http.StatusNotFound, "商品が見つかりません")
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, it)
 }
@@ -351,15 +355,23 @@ func createItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token
 		return
 	}
 
+	// AI のチェック: ng なら出品させない。review なら確認待ちにする
+	mod := moderateListing(ctx, &req)
+	if mod.Verdict == "ng" {
+		writeError(w, http.StatusBadRequest, "出品できませんでした: "+mod.Reason)
+		return
+	}
+
 	id := ulid.Make().String()
 	_, err = db.ExecContext(ctx, `
 INSERT INTO items (id, seller_id, title, description, category, subcategory, color, gender, price, size_label, brand,
                    length_cm, width_cm, shoulder_cm, sleeve_cm,
-                   inseam_cm, rise_cm, waist_min_cm, waist_max_cm, hip_cm, thigh_cm, hem_cm, image_url)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                   inseam_cm, rise_cm, waist_min_cm, waist_max_cm, hip_cm, thigh_cm, hem_cm, image_url, status, moderation_note)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, token.UID, req.Title, req.Description, req.Category, req.Subcategory, req.Color, req.Gender, req.Price, req.SizeLabel, req.Brand,
 		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm,
-		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm, req.ImageURL)
+		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm, req.ImageURL,
+		statusAfterModeration(mod), mod.Reason)
 	if err != nil {
 		internalError(w, "insert item", err)
 		return

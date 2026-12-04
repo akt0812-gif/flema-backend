@@ -79,15 +79,24 @@ func editItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) 
 		return
 	}
 
+	// 編集した内容も AI がもう一度チェックする(公開してから中身を書きかえるのを防ぐ)
+	mod := moderateListing(ctx, &req)
+	if mod.Verdict == "ng" {
+		writeError(w, http.StatusBadRequest, "保存できませんでした: "+mod.Reason)
+		return
+	}
+	status, note := statusAfterEdit(before.Status, mod)
+
 	res, err := db.ExecContext(ctx, `
 UPDATE items SET title = ?, description = ?, category = ?, subcategory = ?, color = ?, gender = ?, price = ?, size_label = ?, brand = ?,
        length_cm = ?, width_cm = ?, shoulder_cm = ?, sleeve_cm = ?,
-       inseam_cm = ?, rise_cm = ?, waist_min_cm = ?, waist_max_cm = ?, hip_cm = ?, thigh_cm = ?, hem_cm = ?, image_url = ?
+       inseam_cm = ?, rise_cm = ?, waist_min_cm = ?, waist_max_cm = ?, hip_cm = ?, thigh_cm = ?, hem_cm = ?, image_url = ?,
+       status = ?, moderation_note = ?
 WHERE id = ? AND seller_id = ? AND status <> 'sold'`,
 		req.Title, req.Description, req.Category, req.Subcategory, req.Color, req.Gender, req.Price, req.SizeLabel, req.Brand,
 		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm,
 		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm, req.ImageURL,
-		before.ID, token.UID)
+		status, note, before.ID, token.UID)
 	if err != nil {
 		internalError(w, "update item", err)
 		return
@@ -99,7 +108,12 @@ WHERE id = ? AND seller_id = ? AND status <> 'sold'`,
 			return
 		}
 	}
-
+	// 確認待ちになったら、みんなのカートから外す(確認が終わるまで買えないため)
+	if status == "pending" {
+		if _, err := db.ExecContext(ctx, "DELETE FROM cart_items WHERE item_id = ?", before.ID); err != nil {
+			log.Printf("fail: remove pending item from carts: %v", err)
+		}
+	}
 	// 写真やサイズが変わったかもしれないので、AI の実寸の目安は次に開いたときに作り直す
 	if _, err := db.ExecContext(ctx, "DELETE FROM size_estimates WHERE item_id = ?", before.ID); err != nil {
 		log.Printf("fail: delete size estimate: %v", err)

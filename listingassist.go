@@ -78,7 +78,7 @@ func listingAssistHandler(w http.ResponseWriter, r *http.Request, token *auth.To
 
 	// 値段の目安の手がかりに、このアプリの服の値段を DB から取り出して渡す
 	recent, err := queryItems(ctx,
-		itemSelect+" WHERE i.status <> 'hidden' ORDER BY i.created_at DESC, i.id DESC LIMIT 20")
+		itemSelect+" WHERE i.status IN ('on_sale', 'sold') ORDER BY i.created_at DESC, i.id DESC LIMIT 20")
 	if err != nil {
 		internalError(w, "list items for listing assist", err)
 		return

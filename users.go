@@ -18,7 +18,8 @@ type User struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Email     string    `json:"email"`
-	Bio       string    `json:"bio"` // 自己紹介(出品者のページに出る)
+	Bio       string    `json:"bio"`  // 自己紹介(出品者のページに出る)
+	Role      string    `json:"role"` // user / admin(管理者)
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -78,7 +79,7 @@ func getMeHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 func findUser(ctx context.Context, id string) (User, error) {
 	var u User
 	err := db.QueryRowContext(ctx,
-		"SELECT id, name, email, bio, created_at FROM users WHERE id = ?", id,
-	).Scan(&u.ID, &u.Name, &u.Email, &u.Bio, &u.CreatedAt)
+		"SELECT id, name, email, bio, role, created_at FROM users WHERE id = ?", id,
+	).Scan(&u.ID, &u.Name, &u.Email, &u.Bio, &u.Role, &u.CreatedAt)
 	return u, err
 }

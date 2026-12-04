@@ -354,7 +354,7 @@ LIMIT 10`, id)
 	}
 
 	p.Items, err = queryItems(ctx,
-		itemSelect+" WHERE i.seller_id = ? AND i.status <> 'hidden' ORDER BY i.status = 'sold', i.created_at DESC, i.id DESC LIMIT 60", id)
+		itemSelect+" WHERE i.seller_id = ? AND i.status IN ('on_sale', 'sold') ORDER BY i.status = 'sold', i.created_at DESC, i.id DESC LIMIT 60", id)
 	if err != nil {
 		internalError(w, "list profile items", err)
 		return

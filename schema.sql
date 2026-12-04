@@ -3,6 +3,7 @@ create table if not exists users (
                                      name varchar(50) not null,
                                      email varchar(255) not null,
                                      bio varchar(300) not null default '',      -- 自己紹介
+                                     role varchar(10) not null default 'user',  -- user / admin(管理者)status
                                      created_at datetime not null default current_timestamp
 );
 
@@ -30,7 +31,8 @@ create table if not exists items (
                                      thigh_cm int null,                         -- もも周り(ボトムス・任意)
                                      hem_cm int null,                           -- 裾周り(ボトムス・任意)
                                      image_url varchar(1024) not null,
-                                     status varchar(10) not null default 'on_sale',  -- on_sale / sold
+                                     status varchar(10) not null default 'on_sale',  -- on_sale / sold / hidden / pending(確認待ち)/ rejected(却下)
+                                     moderation_note varchar(200) not null default '', -- 確認待ち・却下の理由
                                      created_at datetime not null default current_timestamp,
                                      foreign key (seller_id) references users(id),
                                      index idx_items_created_at (created_at)
@@ -142,5 +144,18 @@ create table if not exists reviews (
                                        created_at datetime not null default current_timestamp,
                                        unique key uq_reviews_purchase_reviewer (purchase_id, reviewer_id),
                                        index idx_reviews_reviewee (reviewee_id, created_at),
+                                       foreign key (item_id) references items(id)
+);
+
+create table if not exists reports (
+                                       id char(26) not null primary key,
+                                       item_id char(26) not null,
+                                       reporter_id varchar(128) not null,
+                                       reason varchar(20) not null,              -- fake / inappropriate / personal / other
+                                       comment varchar(200) not null default '',
+                                       status varchar(10) not null default 'open',  -- open / resolved
+                                       created_at datetime not null default current_timestamp,
+                                       unique key uq_reports_item_reporter (item_id, reporter_id),
+                                       index idx_reports_status (status, created_at),
                                        foreign key (item_id) references items(id)
 );
