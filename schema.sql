@@ -2,6 +2,7 @@ create table if not exists users (
                                      id varchar(128) not null primary key,      -- Firebase のユーザー ID
                                      name varchar(50) not null,
                                      email varchar(255) not null,
+                                     bio varchar(300) not null default '',      -- 自己紹介
                                      created_at datetime not null default current_timestamp
 );
 
@@ -39,6 +40,8 @@ create table if not exists purchases (
                                          id char(26) not null primary key,
                                          item_id char(26) not null,
                                          buyer_id varchar(128) not null,
+                                         shipped_at datetime null,              -- 発送した時刻
+                                         received_at datetime null,             -- 受け取った時刻
                                          created_at datetime not null default current_timestamp,
                                          unique key uq_purchases_item (item_id),
                                          foreign key (item_id) references items(id),
@@ -125,3 +128,19 @@ create table if not exists notifications (
                                                foreign key (item_id) references items(id),
                                                index idx_notifications_user (user_id, id)
   );
+
+
+create table if not exists reviews (
+                                       id char(26) not null primary key,
+                                       purchase_id char(26) not null,
+                                       item_id char(26) not null,
+                                       reviewer_id varchar(128) not null,       -- 評価した人
+                                       reviewee_id varchar(128) not null,       -- 評価された人
+                                       role varchar(10) not null,               -- 評価した人が buyer(購入者)か seller(出品者)か
+                                       rating varchar(10) not null,             -- good / bad
+                                       comment varchar(200) not null default '',
+                                       created_at datetime not null default current_timestamp,
+                                       unique key uq_reviews_purchase_reviewer (purchase_id, reviewer_id),
+                                       index idx_reviews_reviewee (reviewee_id, created_at),
+                                       foreign key (item_id) references items(id)
+);

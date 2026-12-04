@@ -17,6 +17,9 @@ update items
 set status = 'on_sale'
 where id in (select item_id from purchases where created_at >= '2026-12-11 15:00:00');
 
+-- 2.5 評価を消す(3 の前に実行する)
+delete from reviews
+where purchase_id in (select id from purchases where created_at >= '2026-12-11 15:00:00');
 -- 3. 購入履歴を消す(2 のあとに実行する)
 delete from purchases
 where created_at >= '2026-12-11 15:00:00';
