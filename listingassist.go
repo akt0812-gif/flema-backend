@@ -15,7 +15,8 @@ import (
 )
 
 type listingAssistRequest struct {
-	Image []byte `json:"image"` // 出品する服の写真(base64 で届く。保存しない)
+	Image    []byte `json:"image"`     // 出品する服の写真(base64 で届く。保存しない)
+	ImageURL string `json:"image_url"` // 編集のとき: すでに出品している写真の URL(image がないときに使う)
 }
 
 // AI の出品の下書き
@@ -66,7 +67,25 @@ func listingAssistHandler(w http.ResponseWriter, r *http.Request, token *auth.To
 	r.Body = http.MaxBytesReader(w, r.Body, 15<<20)
 
 	var req listingAssistRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Image) == 0 {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "写真を読み取れませんでした")
+		return
+	}
+	// 編集のときは、すでに出品している写真(自分のフォルダのものだけ)を Storage から取ってきて使う
+	if len(req.Image) == 0 && req.ImageURL != "" {
+		if !isOwnImageURL(req.ImageURL, token.UID) {
+			writeError(w, http.StatusBadRequest, "自分の出品の写真だけ使えます")
+			return
+		}
+		img, _, err := fetchItemImage(ctx, req.ImageURL)
+		if err != nil {
+			log.Printf("fail: fetch image for listing assist: %v", err)
+			writeError(w, http.StatusBadGateway, "写真を読み込めませんでした。時間をおいてもう一度お試しください")
+			return
+		}
+		req.Image = img
+	}
+	if len(req.Image) == 0 {
 		writeError(w, http.StatusBadRequest, "写真を読み取れませんでした")
 		return
 	}
