@@ -214,7 +214,7 @@ JOIN items i ON i.id = m.item_id
 JOIN users ua ON ua.id = m.asker_id
 JOIN users us ON us.id = i.seller_id
 LEFT JOIN thread_reads r ON r.user_id = ? AND r.item_id = m.item_id AND r.asker_id = m.asker_id
-WHERE i.seller_id = ? OR m.asker_id = ?
+WHERE (i.seller_id = ? OR m.asker_id = ?) AND i.status <> 'deleted'
 ORDER BY m.id DESC
 LIMIT 100`, token.UID, token.UID, token.UID, token.UID)
 	if err != nil {
@@ -248,7 +248,7 @@ SELECT COUNT(*) FROM (
   SELECT m.item_id, m.asker_id, MAX(m.id) AS last_id
   FROM messages m
   JOIN items i ON i.id = m.item_id
-  WHERE (i.seller_id = ? OR m.asker_id = ?) AND m.sender_id <> ?
+  WHERE (i.seller_id = ? OR m.asker_id = ?) AND m.sender_id <> ? AND i.status <> 'deleted'
   GROUP BY m.item_id, m.asker_id
 ) t
 LEFT JOIN thread_reads r ON r.user_id = ? AND r.item_id = t.item_id AND r.asker_id = t.asker_id

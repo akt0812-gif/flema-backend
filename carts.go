@@ -235,6 +235,9 @@ FOR UPDATE`, token.UID)
 		internalError(w, "commit checkout", err)
 		return
 	}
+	for _, l := range lines {
+		notifySold(ctx, l.SellerID, l.ID, l.Title)
+	}
 
 	purchased := []Item{}
 	for _, l := range lines {

@@ -9,7 +9,7 @@ import "strings"
 type subcategoryDef struct {
 	ID    string // DB に入れる値
 	Label string // 画面に出す名前
-	Group string // 大分類(tops / outer / pants / skirt)
+	Group string // 大分類(tops / outer / onepiece / pants / skirt)
 }
 
 type groupDef struct {
@@ -21,6 +21,7 @@ type groupDef struct {
 var groups = []groupDef{
 	{"tops", "トップス", "tops"},
 	{"outer", "アウター", "tops"},
+	{"onepiece", "ワンピース", "tops"}, // 試着・サイズでは「上に着る服」として扱う(着丈・身幅などで測れるため)
 	{"pants", "パンツ", "bottoms"},
 	{"skirt", "スカート", "bottoms"},
 }
@@ -40,6 +41,10 @@ var subcategories = []subcategoryDef{
 	{"denim_jacket", "デニムジャケット", "outer"},
 	{"coat", "コート", "outer"},
 	{"down", "ダウンジャケット", "outer"},
+	{"onepiece_shirt", "シャツワンピース", "onepiece"},
+	{"onepiece_knit", "ニットワンピース", "onepiece"},
+	{"onepiece_dress", "ワンピース・ドレス", "onepiece"},
+	{"allinone", "サロペット・オールインワン", "onepiece"},
 	{"slacks", "スラックス", "pants"},
 	{"denim", "デニムパンツ", "pants"},
 	{"chino", "チノパンツ", "pants"},
@@ -80,7 +85,18 @@ var genders = []struct{ ID, Label string }{
 	{"unisex", "男女兼用"},
 }
 
+// 商品の状態(メルカリと同じ6段階。上ほど状態が良い)
+var conditions = []struct{ ID, Label string }{
+	{"new", "新品・未使用"},
+	{"like_new", "未使用に近い"},
+	{"good", "目立った傷や汚れなし"},
+	{"fair", "やや傷や汚れあり"},
+	{"poor", "傷や汚れあり"},
+	{"bad", "全体的に状態が悪い"},
+}
+
 var (
+	conditionLabels = map[string]string{}
 	genderLabels    = map[string]string{}
 	subcategoryByID = map[string]subcategoryDef{}
 	groupByID       = map[string]groupDef{}
@@ -99,6 +115,9 @@ func init() {
 	}
 	for _, g := range genders {
 		genderLabels[g.ID] = g.Label
+	}
+	for _, c := range conditions {
+		conditionLabels[c.ID] = c.Label
 	}
 }
 

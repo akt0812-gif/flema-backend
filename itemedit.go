@@ -69,6 +69,10 @@ func editItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) 
 		writeError(w, http.StatusForbidden, "自分の出品だけ編集できます")
 		return
 	}
+	if before.Status == "deleted" {
+		writeError(w, http.StatusNotFound, "商品が見つかりません")
+		return
+	}
 	if before.Status == "sold" {
 		writeError(w, http.StatusBadRequest, "売れた商品は編集できません")
 		return
@@ -88,12 +92,12 @@ func editItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) 
 	status, note := statusAfterEdit(before.Status, mod)
 
 	res, err := db.ExecContext(ctx, `
-UPDATE items SET title = ?, description = ?, category = ?, subcategory = ?, color = ?, gender = ?, price = ?, size_label = ?, brand = ?,
+UPDATE items SET title = ?, description = ?, category = ?, subcategory = ?, color = ?, gender = ?, price = ?, size_label = ?, item_condition = ?, brand = ?,
        length_cm = ?, width_cm = ?, shoulder_cm = ?, sleeve_cm = ?,
        inseam_cm = ?, rise_cm = ?, waist_min_cm = ?, waist_max_cm = ?, hip_cm = ?, thigh_cm = ?, hem_cm = ?, image_url = ?,
        status = ?, moderation_note = ?
-WHERE id = ? AND seller_id = ? AND status <> 'sold'`,
-		req.Title, req.Description, req.Category, req.Subcategory, req.Color, req.Gender, req.Price, req.SizeLabel, req.Brand,
+WHERE id = ? AND seller_id = ? AND status NOT IN ('sold', 'deleted')`,
+		req.Title, req.Description, req.Category, req.Subcategory, req.Color, req.Gender, req.Price, req.SizeLabel, req.Condition, req.Brand,
 		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm,
 		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm, req.ImageURL,
 		status, note, before.ID, token.UID)
@@ -179,6 +183,45 @@ func itemVisibilityHandler(hide bool) func(http.ResponseWriter, *http.Request, *
 	}
 }
 
+// POST /items/{id}/delete(出品者が削除する。売れた服のほかは、どの状態でも消せる)
+// 本当に行を消すと、いいね・お知らせなどとのつながりが切れるので、status を deleted にして、どこにも出さなくする
+func deleteItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+
+	res, err := db.ExecContext(ctx,
+		"UPDATE items SET status = 'deleted' WHERE id = ? AND seller_id = ? AND status NOT IN ('sold', 'deleted')", id, token.UID)
+	if err != nil {
+		internalError(w, "delete item", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		it, err := findItem(ctx, id)
+		switch {
+		case errors.Is(err, sql.ErrNoRows) || (err == nil && it.Status == "deleted"):
+			writeError(w, http.StatusNotFound, "商品が見つかりません")
+		case err != nil:
+			internalError(w, "find item for delete", err)
+		case it.SellerID != token.UID:
+			writeError(w, http.StatusForbidden, "自分の出品だけ削除できます")
+		default:
+			writeError(w, http.StatusConflict, "売れた商品は削除できません")
+		}
+		return
+	}
+	// あと片付け(失敗しても、削除そのものは終わっているのでログだけ残す)
+	for _, q := range []string{
+		"DELETE FROM cart_items WHERE item_id = ?",                                       // カートから外す
+		"UPDATE offers SET status = 'canceled' WHERE item_id = ? AND status = 'pending'", // 返事待ちの値下げのお願いを取り消す
+		"UPDATE reports SET status = 'resolved' WHERE item_id = ? AND status = 'open'",   // 通報は片付いたことにする
+	} {
+		if _, err := db.ExecContext(ctx, q, id); err != nil {
+			log.Printf("fail: cleanup deleted item: %v", err)
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // ---------- お知らせ ----------
 
 type Notification struct {
@@ -205,12 +248,16 @@ func createNotification(ctx context.Context, userID, kind, itemID, body string) 
 
 // 値下げのお知らせの文
 func priceDropBody(title string, oldPrice, newPrice int) string {
-	return fmt.Sprintf("いいねした「%s」が %s → %s に値下げされました", title, formatYen(oldPrice), formatYen(newPrice))
+	return fmt.Sprintf("気になっている「%s」が %s → %s に値下げされました", title, formatYen(oldPrice), formatYen(newPrice))
 }
 
-// いいねしている人(出品者以外)に、値下げを知らせる
+// 値下げされたら、いいね・カートに入れている人に知らせる(出品者は除く)
 func notifyPriceDrop(ctx context.Context, it Item, oldPrice int) {
-	rows, err := db.QueryContext(ctx, "SELECT user_id FROM likes WHERE item_id = ? AND user_id <> ?", it.ID, it.SellerID)
+	// いいねした人と、カートに入れている人(両方している人には1回だけ。UNION は重なりを消す)
+	rows, err := db.QueryContext(ctx, `
+SELECT user_id FROM likes WHERE item_id = ? AND user_id <> ?
+UNION
+SELECT user_id FROM cart_items WHERE item_id = ? AND user_id <> ?`, it.ID, it.SellerID, it.ID, it.SellerID)
 	if err != nil {
 		log.Printf("fail: list likers: %v", err)
 		return
@@ -238,7 +285,7 @@ func listNotificationsHandler(w http.ResponseWriter, r *http.Request, token *aut
 SELECT n.id, n.kind, n.item_id, i.title, i.image_url, n.body, n.read_at IS NULL, n.created_at
 FROM notifications n
 JOIN items i ON i.id = n.item_id
-WHERE n.user_id = ?
+WHERE n.user_id = ? AND i.status <> 'deleted'
 ORDER BY n.id DESC
 LIMIT 50`, token.UID)
 	if err != nil {

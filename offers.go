@@ -197,6 +197,10 @@ func createOfferHandler(w http.ResponseWriter, r *http.Request, token *auth.Toke
 		return
 	}
 	notifyOffer(o.SellerID, o)
+	if err := createNotification(ctx, o.SellerID, "offer", o.ItemID,
+		fmt.Sprintf("「%s」に %s の値下げのお願いが届きました", o.ItemTitle, formatYen(o.Price))); err != nil {
+		log.Printf("fail: notify offer: %v", err)
+	}
 	writeJSON(w, http.StatusCreated, o)
 }
 
@@ -310,8 +314,19 @@ func respondOfferHandler(accept bool) func(http.ResponseWriter, *http.Request, *
 			return
 		}
 		notifyOffer(o.BuyerID, o)
+		if err := createNotification(ctx, o.BuyerID, "offer_"+o.Status, o.ItemID, offerReplyBody(o)); err != nil {
+			log.Printf("fail: notify offer reply: %v", err)
+		}
 		writeJSON(w, http.StatusOK, o)
 	}
+}
+
+// 値下げのお願いに返事が来たときの、お知らせの文
+func offerReplyBody(o Offer) string {
+	if o.Status == "accepted" {
+		return fmt.Sprintf("値下げのお願いが受け入れられました。「%s」を %s で買えます", o.ItemTitle, formatYen(o.Price))
+	}
+	return fmt.Sprintf("「%s」の値下げのお願い(%s)は見送られました", o.ItemTitle, formatYen(o.Price))
 }
 
 // POST /offers/{id}/cancel(お願いした人が取り消す)

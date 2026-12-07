@@ -18,6 +18,8 @@ create table if not exists items (
                                      gender varchar(10) not null default 'unisex', -- mens / womens / unisex
                                      price int not null,
                                      size_label varchar(10) not null,           -- S / M / L / XL / フリー
+                                     size_label varchar(10) not null,           -- S / M / L / XL / フリー
+                                     item_condition varchar(10) not null default '',  -- 商品の状態(new / like_new / good / fair / poor / bad。古い商品は '')
                                      brand varchar(50) null,                    -- 任意
                                      length_cm int null,                        -- 着丈(トップス・任意)
                                      width_cm int null,                         -- 身幅(トップス・任意)
@@ -31,7 +33,7 @@ create table if not exists items (
                                      thigh_cm int null,                         -- もも周り(ボトムス・任意)
                                      hem_cm int null,                           -- 裾周り(ボトムス・任意)
                                      image_url varchar(1024) not null,
-                                     status varchar(10) not null default 'on_sale',  -- on_sale / sold / hidden / pending(確認待ち)/ rejected(却下)
+                                     status varchar(10) not null default 'on_sale',  -- on_sale / sold / hidden / pending(確認待ち)/ rejected(却下)/ deleted(出品者が削除)
                                      moderation_note varchar(200) not null default '', -- 確認待ち・却下の理由
                                      created_at datetime not null default current_timestamp,
                                      foreign key (seller_id) references users(id),

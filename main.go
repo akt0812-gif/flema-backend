@@ -53,6 +53,7 @@ func main() {
 	mux.HandleFunc("POST /items/{id}/edit", requireAuth(editItemHandler))
 	mux.HandleFunc("POST /items/{id}/hide", requireAuth(itemVisibilityHandler(true)))
 	mux.HandleFunc("POST /items/{id}/unhide", requireAuth(itemVisibilityHandler(false)))
+	mux.HandleFunc("POST /items/{id}/delete", requireAuth(deleteItemHandler))
 
 	// お知らせ
 	mux.HandleFunc("GET /me/notifications", requireAuth(listNotificationsHandler))

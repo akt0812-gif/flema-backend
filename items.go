@@ -30,6 +30,7 @@ type Item struct {
 	Gender      string  `json:"gender"`      // mens / womens / unisex
 	Price       int     `json:"price"`
 	SizeLabel   string  `json:"size_label"`
+	Condition   string  `json:"condition"` // 商品の状態(new・good など。catalog.go。古い商品は "")
 	Brand       *string `json:"brand"`
 	// トップスの実寸(cm、任意)
 	LengthCm   *int `json:"length_cm"`
@@ -45,7 +46,7 @@ type Item struct {
 	ThighCm        *int      `json:"thigh_cm"`
 	HemCm          *int      `json:"hem_cm"`
 	ImageURL       string    `json:"image_url"`
-	Status         string    `json:"status"`          // on_sale / sold / hidden(取り下げ)/ pending(確認待ち)/ rejected(却下)
+	Status         string    `json:"status"`          // on_sale / sold / hidden(取り下げ)/ pending(確認待ち)/ rejected(却下)/ deleted(出品者が削除。どこにも出さない)
 	ModerationNote string    `json:"moderation_note"` // 確認待ち・却下の理由(AI か管理者が書く)
 	CreatedAt      time.Time `json:"created_at"`
 	LikeCount      int       `json:"like_count"` // いいねの数
@@ -60,6 +61,7 @@ type createItemRequest struct {
 	Gender      string  `json:"gender"`
 	Price       int     `json:"price"`
 	SizeLabel   string  `json:"size_label"`
+	Condition   string  `json:"condition"`
 	Brand       *string `json:"brand"`
 	LengthCm    *int    `json:"length_cm"`
 	WidthCm     *int    `json:"width_cm"`
@@ -80,7 +82,7 @@ var validCategories = map[string]bool{"tops": true, "bottoms": true}
 
 // 商品と出品者の名前(と、いいねの数)をまとめて取る SELECT(後ろに WHERE などを足して使う)
 const itemSelect = `
-SELECT i.id, i.seller_id, u.name, i.title, i.description, i.category, i.subcategory, i.color, i.gender, i.price, i.size_label, i.brand,
+SELECT i.id, i.seller_id, u.name, i.title, i.description, i.category, i.subcategory, i.color, i.gender, i.price, i.size_label, i.item_condition, i.brand,
        i.length_cm, i.width_cm, i.shoulder_cm, i.sleeve_cm,
        i.inseam_cm, i.rise_cm, i.waist_min_cm, i.waist_max_cm, i.hip_cm, i.thigh_cm, i.hem_cm,
        i.image_url, i.status, i.moderation_note, i.created_at,
@@ -98,7 +100,7 @@ type rowScanner interface {
 func scanItem(s rowScanner) (Item, error) {
 	var it Item
 	err := s.Scan(&it.ID, &it.SellerID, &it.SellerName, &it.Title, &it.Description, &it.Category, &it.Subcategory, &it.Color, &it.Gender, &it.Price,
-		&it.SizeLabel, &it.Brand,
+		&it.SizeLabel, &it.Condition, &it.Brand,
 		&it.LengthCm, &it.WidthCm, &it.ShoulderCm, &it.SleeveCm,
 		&it.InseamCm, &it.RiseCm, &it.WaistMinCm, &it.WaistMaxCm, &it.HipCm, &it.ThighCm, &it.HemCm,
 		&it.ImageURL, &it.Status, &it.ModerationNote, &it.CreatedAt, &it.LikeCount)
@@ -298,6 +300,11 @@ func getItemHandler(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "get item", err)
 		return
 	}
+	// 削除した商品は、だれにも見せない
+	if it.Status == "deleted" {
+		writeError(w, http.StatusNotFound, "商品が見つかりません")
+		return
+	}
 	// 取り下げ中・確認待ち・却下の商品は、出品者と管理者にだけ見せる
 	if it.Status != "on_sale" && it.Status != "sold" {
 		uid := optionalUID(r)
@@ -312,7 +319,7 @@ func getItemHandler(w http.ResponseWriter, r *http.Request) {
 // GET /me/items(自分が出品した商品)
 func listMyItemsHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 	items, err := queryItems(r.Context(),
-		itemSelect+" WHERE i.seller_id = ? ORDER BY i.created_at DESC, i.id DESC", token.UID)
+		itemSelect+" WHERE i.seller_id = ? AND i.status <> 'deleted' ORDER BY i.created_at DESC, i.id DESC", token.UID)
 	if err != nil {
 		internalError(w, "list my items", err)
 		return
@@ -364,11 +371,11 @@ func createItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token
 
 	id := ulid.Make().String()
 	_, err = db.ExecContext(ctx, `
-INSERT INTO items (id, seller_id, title, description, category, subcategory, color, gender, price, size_label, brand,
+INSERT INTO items (id, seller_id, title, description, category, subcategory, color, gender, price, size_label, item_condition, brand,
                    length_cm, width_cm, shoulder_cm, sleeve_cm,
                    inseam_cm, rise_cm, waist_min_cm, waist_max_cm, hip_cm, thigh_cm, hem_cm, image_url, status, moderation_note)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, token.UID, req.Title, req.Description, req.Category, req.Subcategory, req.Color, req.Gender, req.Price, req.SizeLabel, req.Brand,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, token.UID, req.Title, req.Description, req.Category, req.Subcategory, req.Color, req.Gender, req.Price, req.SizeLabel, req.Condition, req.Brand,
 		req.LengthCm, req.WidthCm, req.ShoulderCm, req.SleeveCm,
 		req.InseamCm, req.RiseCm, req.WaistMinCm, req.WaistMaxCm, req.HipCm, req.ThighCm, req.HemCm, req.ImageURL,
 		statusAfterModeration(mod), mod.Reason)
@@ -409,6 +416,9 @@ func validateItem(req *createItemRequest, uid string) string {
 	}
 	if !validSizes[req.SizeLabel] {
 		return "サイズを選んでください"
+	}
+	if _, ok := conditionLabels[req.Condition]; !ok {
+		return "商品の状態を選んでください"
 	}
 	if req.Brand != nil && utf8.RuneCountInString(*req.Brand) > 50 {
 		return "ブランドは50文字以内で入力してください"

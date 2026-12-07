@@ -1,15 +1,21 @@
 package main
 
 import (
-	"database/sql"
+	"context"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 
-	"firebase.google.com/go/v4/auth"
 	"github.com/oklog/ulid/v2"
 )
 
-// POST /items/{id}/purchase(購入。本物の支払いはしない)
+import (
+	"database/sql"
+
+	"firebase.google.com/go/v4/auth"
+) // POST /items/{id}/purchase(購入。本物の支払いはしない)
+
 func purchaseItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 	ctx := r.Context()
 	itemID := r.PathValue("id")
@@ -72,7 +78,16 @@ func purchaseItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Tok
 		internalError(w, "find purchased item", err)
 		return
 	}
+	notifySold(ctx, sellerID, itemID, it.Title)
 	writeJSON(w, http.StatusOK, it)
+}
+
+// 売れたことを出品者に知らせる(お知らせが作れなくても、購入は終わっているのでログだけ残す)
+func notifySold(ctx context.Context, sellerID, itemID, title string) {
+	body := fmt.Sprintf("「%s」が購入されました。服を発送したら、商品ページの「発送しました」を押してください", title)
+	if err := createNotification(ctx, sellerID, "sold", itemID, body); err != nil {
+		log.Printf("fail: notify sold: %v", err)
+	}
 }
 
 // GET /me/purchases(自分が購入した商品。新しく買った順)

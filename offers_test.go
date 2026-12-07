@@ -57,3 +57,13 @@ func TestValidMarket(t *testing.T) {
 		})
 	}
 }
+func TestOfferReplyBody(t *testing.T) {
+	o := Offer{ItemTitle: "ニット", Price: 4500, Status: "accepted"}
+	if got, want := offerReplyBody(o), "値下げのお願いが受け入れられました。「ニット」を ¥4,500 で買えます"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	o.Status = "declined"
+	if got, want := offerReplyBody(o), "「ニット」の値下げのお願い(¥4,500)は見送られました"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

@@ -10,6 +10,13 @@ func TestCatalog(t *testing.T) {
 	if len(colorLabels) != len(colors) {
 		t.Errorf("色の値が重なっている")
 	}
+	if len(conditionLabels) != len(conditions) {
+		t.Errorf("状態の値が重なっている")
+	}
+	// ワンピースは試着・サイズでは「上に着る服」
+	if got := categoryOfSubcategory("onepiece_shirt"); got != "tops" {
+		t.Errorf("onepiece_shirt: got %q", got)
+	}
 	for _, s := range subcategories {
 		if _, ok := groupByID[s.Group]; !ok {
 			t.Errorf("%s: 大分類 %q がない", s.ID, s.Group)

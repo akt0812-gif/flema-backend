@@ -81,7 +81,7 @@ func unlikeItemHandler(w http.ResponseWriter, r *http.Request, token *auth.Token
 // GET /me/likes(自分がいいねした商品。新しくいいねした順)
 func listMyLikesHandler(w http.ResponseWriter, r *http.Request, token *auth.Token) {
 	items, err := queryItems(r.Context(),
-		itemSelect+" JOIN likes lk ON lk.item_id = i.id WHERE lk.user_id = ? ORDER BY lk.created_at DESC, i.id DESC",
+		itemSelect+" JOIN likes lk ON lk.item_id = i.id WHERE lk.user_id = ? AND i.status <> 'deleted' ORDER BY lk.created_at DESC, i.id DESC",
 		token.UID)
 	if err != nil {
 		internalError(w, "list my likes", err)

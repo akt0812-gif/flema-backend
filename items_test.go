@@ -48,6 +48,7 @@ func validRequest(uid string) createItemRequest {
 		Gender:      "unisex",
 		Price:       3000,
 		SizeLabel:   "M",
+		Condition:   "good",
 		ImageURL:    imageURL(uid),
 	}
 }
@@ -72,6 +73,8 @@ func TestValidateItemErrors(t *testing.T) {
 		{"価格が安すぎる", func(r *createItemRequest) { r.Price = 299 }, "価格は300〜9,999,999円で入力してください"},
 		{"価格が高すぎる", func(r *createItemRequest) { r.Price = 10000000 }, "価格は300〜9,999,999円で入力してください"},
 		{"サイズがない", func(r *createItemRequest) { r.SizeLabel = "XXL" }, "サイズを選んでください"},
+		{"状態が空", func(r *createItemRequest) { r.Condition = "" }, "商品の状態を選んでください"},
+		{"状態がない", func(r *createItemRequest) { r.Condition = "broken" }, "商品の状態を選んでください"},
 		{"実寸が大きすぎる", func(r *createItemRequest) { r.LengthCm = intPtr(301) }, "実寸は1〜300cmで入力してください"},
 		{"実寸が0", func(r *createItemRequest) { r.LengthCm = intPtr(0) }, "実寸は1〜300cmで入力してください"},
 		{"ウエストが逆の順番", func(r *createItemRequest) {
