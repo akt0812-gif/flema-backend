@@ -4,6 +4,9 @@ create table if not exists users (
                                      email varchar(255) not null,
                                      bio varchar(300) not null default '',      -- 自己紹介
                                      role varchar(10) not null default 'user',  -- user / admin(管理者)status
+                                     height_cm int null,                         -- 身長(マイページのサイズの設定)
+                                     usual_size varchar(5) not null default '',  -- いつものサイズ S / M / L / XL
+                                     fit_preference varchar(10) not null default '', -- いつもの着方 tight / regular / loose
                                      created_at datetime not null default current_timestamp
 );
 

@@ -96,6 +96,7 @@ func main() {
 	mux.HandleFunc("POST /items/{id}/trade/review", requireAuth(reviewHandler))
 	mux.HandleFunc("GET /users/{id}", userProfileHandler)
 	mux.HandleFunc("POST /me/profile", requireAuth(updateProfileHandler))
+	mux.HandleFunc("POST /me/body", requireAuth(updateBodyProfileHandler))
 	mux.HandleFunc("POST /items/{id}/report", requireAuth(reportItemHandler))
 	mux.HandleFunc("GET /admin/items", requireAdmin(adminPendingItemsHandler))
 	mux.HandleFunc("GET /admin/reports", requireAdmin(adminReportsHandler))
