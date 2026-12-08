@@ -10,7 +10,7 @@ func TestCheckListingDraft(t *testing.T) {
 		return ListingDraft{
 			IsClothing:   true,
 			Title:        " 白いクルーネックニット ",
-			Description:  "やわらかい印象のニットです。\n【状態】着用回数や汚れの有無を書いてください",
+			Description:  "やわらかい印象のニットです。",
 			Subcategory:  "knit",
 			Color:        "white",
 			Gender:       "womens",
@@ -49,5 +49,17 @@ func TestCheckListingDraft(t *testing.T) {
 	checkListingDraft(&d)
 	if d.Title != "白いクルーネックニット" {
 		t.Errorf("title = %q", d.Title)
+	}
+}
+func TestRemoveConditionLines(t *testing.T) {
+	in := "やわらかい印象のニットです。\n白いパンツに合わせやすいです。\n【状態】着用回数や汚れの有無を書いてください"
+	want := "やわらかい印象のニットです。\n白いパンツに合わせやすいです。"
+	if got := removeConditionLines(in); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	d := ListingDraft{Description: in}
+	checkListingDraft(&d)
+	if d.Description != want {
+		t.Errorf("checkListingDraft: got %q", d.Description)
 	}
 }

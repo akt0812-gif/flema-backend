@@ -33,9 +33,20 @@ type ListingDraft struct {
 }
 
 // AI の下書きを確かめて、前後の空白を取る(おかしければ false)
+// 説明から「【状態】…」の行を消す(状態は選ぶ欄があるので、説明には書かない。AI が書いてしまったときの念のため)
+func removeConditionLines(s string) string {
+	var kept []string
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, "【状態】") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
 func checkListingDraft(d *ListingDraft) bool {
 	d.Title = strings.TrimSpace(d.Title)
-	d.Description = strings.TrimSpace(d.Description)
+	d.Description = removeConditionLines(d.Description)
 	d.Brand = strings.TrimSpace(d.Brand)
 	d.MarketReason = strings.TrimSpace(d.MarketReason)
 	if n := utf8.RuneCountInString(d.Title); n < 1 || n > 40 {
@@ -121,7 +132,7 @@ func listingAssistHandler(w http.ResponseWriter, r *http.Request, token *auth.To
 		genai.NewPartFromText(`あなたは古着のフリマに詳しいアドバイザーです。写真の服を出品するための下書きを作ってください。
 - is_clothing: 写真が服(トップス・アウター・パンツ・スカート)なら true。服でない・人が写っていて服が分からない・不適切な写真なら false
 - title: 商品名(25文字以内)。色と服の種類が分かる名前に。「美品」など写真で確かめられない言葉は入れない
-- description: 商品の説明(250文字以内、です・ます調)。写真から分かる色・形・素材感・合わせ方を書き、最後の行に「【状態】着用回数や汚れの有無を書いてください」を入れる。写真から分からないこと(素材の名前・サイズ)は断定しない
+- description: 商品の説明(250文字以内、です・ます調)。写真から分かる色・形・素材感・合わせ方を書く。商品の状態(着用回数・汚れ・傷)は別の欄で選ぶので、説明には書かない。写真から分からないこと(素材の名前・サイズ)は断定しない
 - subcategory: 服の分類。次の中から1つ選び、英語の値だけを書く: ` + subcategoryChoices() + `
 - color: いちばん広く使われている色。次の中から1つ選び、英語の値だけを書く(柄物や3色以上なら multi): ` + colorChoices() + `
 - gender: 形やサイズ感から、"mens"(メンズ)・"womens"(レディース)・"unisex"(男女兼用)のどれか。はっきり分からなければ "unisex"
