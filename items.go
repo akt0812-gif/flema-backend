@@ -157,6 +157,10 @@ var itemSorts = map[string]string{
 	"likes":      "like_count DESC, i.created_at DESC, i.id DESC",
 }
 
+// 一覧で一度に返す服の数の上限。トップページの棚と、試着の「一緒に着る服」もこの一覧を使うので、
+// 出品されている服がすべて入るように余裕を持たせる
+const maxListItems = 300
+
 // 価格の入力を読む(空なら nil)
 func parsePrice(s string) (*int, bool) {
 	s = strings.TrimSpace(s)
@@ -270,7 +274,7 @@ func buildListQuery(v url.Values) (string, []any, string) {
 	if len(conds) > 0 {
 		query += " WHERE " + strings.Join(conds, " AND ")
 	}
-	query += " ORDER BY " + order + " LIMIT 100"
+	query += " ORDER BY " + order + " LIMIT " + strconv.Itoa(maxListItems)
 	return query, args, ""
 }
 
