@@ -87,6 +87,7 @@ func main() {
 	// AI 試着・コーデ提案
 	mux.HandleFunc("POST /tryon", requireAuth(tryOnHandler))
 	mux.HandleFunc("POST /items/{id}/outfits", requireAuth(outfitSuggestHandler))
+	mux.HandleFunc("POST /ai-stylist", requireAuth(stylistHandler))
 	mux.HandleFunc("POST /listing-assist", requireAuth(listingAssistHandler))
 	mux.HandleFunc("POST /ai-search", requireAuth(aiSearchHandler))
 	mux.HandleFunc("POST /ai-search/photo", requireAuth(photoSearchHandler))
