@@ -37,9 +37,10 @@ flowchart LR
 | 自分に合うか | `sizes.go` | 実寸と身長・いつものサイズ・着方から「小さめ・ちょうど・大きめ」を判定する(言い切らない言い方) |
 | 出品の下書き | `listingassist.go` | 写真から商品名・説明・分類・色・性別・ブランド・売れそうな値段の幅を作る |
 | 出品のチェック | `moderation.go` | 不適切な写真・説明や偽物の疑いを確かめ、ok → 公開 / 迷う → 確認待ち(管理者が判断)/ ng → 出品できない |
-| AI 検索 | `aisearch.go` | 文章の注文に合う服を、販売中の服の一覧(新しい順に12着)から選ぶ(RAG) |
+| AI 検索 | `aisearch.go` | 文章の注文に合う服を、販売中の服の一覧(新しい順に80着、写真は16着まで)から選ぶ(RAG) |
 | 写真で探す | `aiphotosearch.go` | 写真から「似た服」「合う服」を選ぶ |
 | コーデ提案 | `outfits.go` | その服に合う組み合わせを、販売中の服から選ぶ |
+| AI スタイリスト | `stylist.go` | 「どんな服がほしいか」と予算から、販売中の服で全身のコーデ(トップス+ボトムス、必要ならアウター)を2つ組む。全身になっているか・合計が予算以内かを Go で確かめてから返す |
 | 値下げの文面 | `offers.go` | 値下げのお願いと、その返事の文面の下書き |
 
 AI の答えは JSON で受け取り、分類・色・値段などは Go 側でもう一度確かめてから使います(AI が一覧にない値を返しても入らない)。
@@ -54,12 +55,13 @@ AI の答えは JSON で受け取り、分類・色・値段などは Go 側で�
 | `auth.go`, `http.go` | ID トークンの確認(`requireAuth`)、CORS、JSON の返し方 |
 | `users.go`, `bodyprofile.go` | 会員・自分の情報・サイズの設定(身長・いつものサイズ・着方) |
 | `items.go`, `itemedit.go` | 出品・一覧・検索の条件・詳細・編集・取り下げ・削除・お知らせ |
+| `searchwords.go` | キーワード検索の言葉から色(「黒い」など)と分類(「トップス」など)を読み取り、絞り込みに変える |
 | `catalog.go` | 分類(5つの大分類・26の小分類)・色・性別・商品の状態の一覧 |
 | `purchases.go`, `carts.go`, `trades.go` | 購入・カート(まとめて購入)・取引(発送 → 受け取り → 評価)・出品者のページ |
 | `likes.go`, `messages.go`, `offers.go` | いいね・質問のメッセージ・値下げのお願い |
 | `realtime.go` | WebSocket(つないでいる人に、すぐ届ける) |
 | `admin.go`, `moderation.go` | 管理者(確認待ちの公開・却下、通報)・AI の出品チェック |
-| `tryon.go`, `sizes.go`, `outfits.go`, `listingassist.go`, `aisearch.go`, `aiphotosearch.go` | AI の機能(上の表) |
+| `tryon.go`, `sizes.go`, `outfits.go`, `stylist.go`, `listingassist.go`, `aisearch.go`, `aiphotosearch.go` | AI の機能(上の表) |
 | `*_test.go` | テスト |
 | `db/schema.sql` | テーブルの完成形 |
 | `db/migrations/` | 本番の DB に列やテーブルを足したときの SQL(日付順) |
@@ -76,7 +78,7 @@ AI の答えは JSON で受け取り、分類・色・値段などは Go 側で�
 | 購入・取引 | `GET /me/cart` `POST /me/cart` `POST /me/cart/checkout` `POST /items/{id}/purchase` `GET /items/{id}/trade` `POST /items/{id}/trade/ship` `/receive` `/review` |
 | やりとり | `POST /items/{id}/like` `/unlike` `GET·POST /items/{id}/messages` `POST /items/{id}/offers` `POST /offers/{id}/accept` `/decline` `/cancel` `GET /ws` |
 | お知らせ | `GET /me/notifications` `GET /me/notifications/unread` `POST /me/notifications/read` |
-| AI | `POST /tryon` `GET·POST /items/{id}/size-estimate` `POST /items/{id}/fit-advice` `POST /items/{id}/outfits` `POST /listing-assist` `POST /ai-search` `POST /ai-search/photo` `POST /items/{id}/offer-assist` |
+| AI | `POST /tryon` `GET·POST /items/{id}/size-estimate` `POST /items/{id}/fit-advice` `POST /items/{id}/outfits` `POST /ai-stylist` `POST /listing-assist` `POST /ai-search` `POST /ai-search/photo` `POST /items/{id}/offer-assist` |
 | 管理者 | `GET /admin/items` `GET /admin/reports` `POST /admin/items/{id}/approve` `/reject` `/resolve-reports` |
 
 全部の一覧は `main.go` にあります。
