@@ -38,3 +38,13 @@ func TestPickSearchResults(t *testing.T) {
 		t.Errorf("got %+v, want 空のひとこと・空の配列", got)
 	}
 }
+
+func TestWithImages(t *testing.T) {
+	items := make([]Item, maxCandidateImages+5)
+	if got := len(withImages(items)); got != maxCandidateImages {
+		t.Errorf("got %d, want %d", got, maxCandidateImages)
+	}
+	if got := len(withImages(items[:3])); got != 3 {
+		t.Errorf("got %d, want 3", got)
+	}
+}

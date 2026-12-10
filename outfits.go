@@ -25,8 +25,8 @@ var outfitStyles = map[string]string{
 	"casual": "カジュアル(リラックス感があり、普段使いしやすい)",
 }
 
-// AI に見せる候補の数(多いほど選択肢は広いが、時間と料金が増える)
-const maxOutfitCandidates = 12
+// AI に見せる候補の数(写真を送るのは、そのうち新しい maxCandidateImages 着まで)
+const maxOutfitCandidates = 80
 
 type outfitRequest struct {
 	Style string `json:"style"`
@@ -188,7 +188,7 @@ func outfitSuggestHandler(w http.ResponseWriter, r *http.Request, token *auth.To
 	}
 
 	// ② 写真と説明を並べて、AI に渡す
-	images := loadItemImages(ctx, append([]Item{base}, cands...))
+	images := loadItemImages(ctx, append([]Item{base}, withImages(cands)...))
 	parts := []*genai.Part{genai.NewPartFromText("【この服】" + describeItem(base))}
 	if images[0] != nil {
 		parts = append(parts, genai.NewPartFromBytes(images[0].data, images[0].typ))
@@ -196,6 +196,9 @@ func outfitSuggestHandler(w http.ResponseWriter, r *http.Request, token *auth.To
 	parts = append(parts, genai.NewPartFromText("【候補】"))
 	for i, c := range cands {
 		parts = append(parts, genai.NewPartFromText(fmt.Sprintf("候補%d: %s", i+1, describeItem(c))))
+		if i+1 >= len(images) {
+			continue // 写真を送らない候補は、説明だけ
+		}
 		if img := images[i+1]; img != nil {
 			parts = append(parts, genai.NewPartFromBytes(img.data, img.typ))
 		}
@@ -205,7 +208,7 @@ func outfitSuggestHandler(w http.ResponseWriter, r *http.Request, token *auth.To
 - 1つのコーデで選ぶ服は1〜2着。候補の番号で答えてください
 - ボトムスは全体で1着まで(【この服】がボトムスなら、候補からボトムスは選ばない)
 - 2つのコーデは、違う組み合わせ・違う雰囲気にしてください
-- 写真を見て、色・素材感・シルエットのバランスで考えてください。写真から分からない素材などは断定しないでください
+- 写真を見て、色・素材感・シルエットのバランスで考えてください。写真がない候補は、説明から判断してください。写真から分からない素材などは断定しないでください
 - title はコーデの名前(15文字以内)、reason はなぜ合うか(です・ます調で80文字以内)
 
 次の形の JSON だけを返してください。
