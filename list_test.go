@@ -22,6 +22,20 @@ func TestBuildListQuery(t *testing.T) {
 			wantOrder: "i.created_at DESC, i.id DESC",
 		},
 		{
+			name:      "検索の言葉から色と分類を読み取る",
+			params:    "q=黒いトップス",
+			wantWhere: "i.color IN (?) AND i.subcategory IN (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			wantOrder: "i.created_at DESC, i.id DESC",
+			wantArgs:  []any{"black", "tshirt", "shirt", "polo", "knit", "cardigan", "hoodie", "sweat", "vest", "tops_other"},
+		},
+		{
+			name:      "残った言葉は商品名などから探す",
+			params:    "q=黒のニット",
+			wantWhere: "(i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?) AND i.color IN (?)",
+			wantOrder: "i.created_at DESC, i.id DESC",
+			wantArgs:  []any{"%ニット%", "%ニット%", "%ニット%", "black"},
+		},
+		{
 			name:      "検索は OR をかっこでまとめる",
 			params:    "q=ニット",
 			wantWhere: "(i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?)",

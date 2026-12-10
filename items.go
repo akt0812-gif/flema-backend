@@ -181,10 +181,30 @@ func buildListQuery(v url.Values) (string, []any, string) {
 	conds := []string{"i.status IN ('on_sale', 'sold')"} // 取り下げ中・確認待ち・却下の商品は、一覧・検索に出さない
 	var args []any
 
+	// 検索の言葉: 色(「黒い」など)と分類(「トップス」など)は絞り込みに変えて、残った言葉で商品名などを探す
 	if q := strings.TrimSpace(v.Get("q")); q != "" {
-		like := "%" + likeEscaper.Replace(q) + "%"
-		conds = append(conds, "(i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?)")
-		args = append(args, like, like, like)
+		parsed := parseSearchWords(q)
+		for _, w := range parsed.Words {
+			like := "%" + likeEscaper.Replace(w) + "%"
+			conds = append(conds, "(i.title LIKE ? OR i.brand LIKE ? OR i.description LIKE ?)")
+			args = append(args, like, like, like)
+		}
+		if len(parsed.Colors) > 0 {
+			conds = append(conds, "i.color IN (?"+strings.Repeat(", ?", len(parsed.Colors)-1)+")")
+			for _, c := range parsed.Colors {
+				args = append(args, c)
+			}
+		}
+		if len(parsed.Groups) > 0 {
+			var ids []string
+			for _, g := range parsed.Groups {
+				ids = append(ids, subcategoriesOfGroup(g)...)
+			}
+			conds = append(conds, "i.subcategory IN (?"+strings.Repeat(", ?", len(ids)-1)+")")
+			for _, id := range ids {
+				args = append(args, id)
+			}
+		}
 	}
 	if c := v.Get("category"); c != "" {
 		if !validCategories[c] {
