@@ -3,6 +3,7 @@ package main
 import (
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -91,7 +92,7 @@ func TestBuildListQuery(t *testing.T) {
 			if tt.wantWhere != "" {
 				where += " AND " + tt.wantWhere
 			}
-			want := itemSelect + " WHERE " + where + " ORDER BY " + tt.wantOrder + " LIMIT 100"
+			want := itemSelect + " WHERE " + where + " ORDER BY " + tt.wantOrder + " LIMIT " + strconv.Itoa(maxListItems)
 			if query != want {
 				t.Errorf("query の後ろ:\n got  %q\n want %q", strings.TrimPrefix(query, itemSelect), strings.TrimPrefix(want, itemSelect))
 			}
